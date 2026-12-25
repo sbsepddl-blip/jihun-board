@@ -1873,16 +1873,28 @@
     '</svg>';
   }
 
+  var GACHA_TIERS = [
+    { id: 't3', cost: 3, emoji: '⭐', name: '일반 캡슐', short: '일반', capColor: '#60A5FA', desc: '노멀~전설', weights: { normal: 45, rare: 30, epic: 18, legendary: 7 } },
+    { id: 't5', cost: 5, emoji: '💎', name: '레어 캡슐', short: '레어 보장', capColor: '#A78BFA', desc: '레어 이상 보장!', weights: { normal: 0, rare: 45, epic: 38, legendary: 17 } },
+    { id: 't10', cost: 10, emoji: '👑', name: '황금 캡슐', short: '전설 50%', capColor: '#F59E0B', desc: '에픽↑ · 전설 50%!', weights: { normal: 0, rare: 0, epic: 50, legendary: 50 } }
+  ];
+
   function gachaHTML() {
-    var bal = starBalance(), cost = state.cardCost, can = bal >= cost;
+    var bal = starBalance();
+    var tiersHTML = GACHA_TIERS.map(function (t) {
+      var can = bal >= t.cost;
+      return '<button class="gacha-tier tier-' + t.id + (can ? '' : ' is-locked') + '" data-act="draw" data-tier="' + t.id + '">' +
+        '<span class="gt-emo">' + t.emoji + '</span>' +
+        '<span class="gt-cost">별 ' + t.cost + '개</span>' +
+        '<span class="gt-name">' + t.name + '</span>' +
+        '<span class="gt-sub">' + t.short + '</span>' +
+      '</button>';
+    }).join('');
     return '<div class="card gacha-card"><div class="card-head"><h2 class="card-title"><span class="emo">🎰</span>캡슐 뽑기 머신</h2>' +
       '<span class="card-sub">뽑기 ' + (state.cards.draws || 0) + '번 · 수집 ' + collectedCount() + '/' + CARDS.length + '</span></div>' +
       '<div class="gacha-machine" id="gachaMachine">' + gachaSVG() + '</div>' +
-      '<div class="gacha-cta">' +
-        '<span class="gacha-badge">⭐ 별 ' + cost + '개 필요</span>' +
-        '<button class="btn btn-gold btn-lg gacha-go' + (can ? '' : ' is-locked') + '" data-act="draw">뽑기!</button>' +
-      '</div>' +
-      '<p class="draw-note">' + (can ? '별 ' + bal + '개 있어요! 캡슐을 열어 보자!' : '별이 ' + (cost - bal) + '개 더 필요해요') + ' · 중복 카드는 ×2로 쌓여요</p></div>';
+      '<div class="gacha-tiers">' + tiersHTML + '</div>' +
+      '<p class="draw-note">내 별 <b>' + bal + '개</b> · 일반(노멀~전설) · 레어(레어↑ 보장) · 황금(에픽↑ · 전설 50%!)</p></div>';
   }
 
   /* ── 미니게임 카드 ── */
@@ -1966,21 +1978,26 @@
   /* ─────────────────────────────────────────────
    * 17. 캡슐 뽑기 · 보상
    * ───────────────────────────────────────────── */
-  function pickRarity() {
+  function pickRarityFor(weights) {
+    var w = weights || { normal: 45, rare: 30, epic: 18, legendary: 7 };
     var total = 0, k;
-    for (k in RARITY) total += RARITY[k].weight;
+    for (k in w) total += w[k];
     var r = Math.random() * total;
-    for (k in RARITY) {
-      r -= RARITY[k].weight;
+    for (k in w) {
+      if (!w[k]) continue;
+      r -= w[k];
       if (r <= 0) return k;
     }
-    return 'normal';
+    return 'rare';
   }
 
   var gachaBusy = false;
+  var pendingReveal = null;
   function drawCardAnimated(el) {
     if (gachaBusy) return;
-    var cost = state.cardCost;
+    var tierId = (el && el.getAttribute('data-tier')) || 't3';
+    var tier = GACHA_TIERS.filter(function (x) { return x.id === tierId; })[0] || GACHA_TIERS[0];
+    var cost = tier.cost;
     if (starBalance() < cost) { toast('별이 ' + (cost - starBalance()) + '개 더 필요해요'); return; }
     gachaBusy = true;
     takeStars(cost);
@@ -1988,31 +2005,69 @@
     var machine = document.getElementById('gachaMachine');
     if (machine) machine.classList.add('is-shaking');
     setTimeout(function () {
-      gachaBusy = false;
-      var pool = CARDS.filter(function (c) { return c.rarity === pickRarity(); });
+      var chosen = pickRarityFor(tier.weights);
+      var pool = CARDS.filter(function (c) { return c.rarity === chosen; });
       var card = pool[Math.floor(Math.random() * pool.length)] || CARDS[0];
       state.cards.owned[card.id] = ownedCount(card.id) + 1;
       state.cards.draws = (state.cards.draws || 0) + 1;
       save(); render();
-      showDrawResult(card);
-      if (card.rarity === 'epic' || card.rarity === 'legendary') {
-        confetti(window.innerWidth / 2, window.innerHeight * 0.36, 30);
-      }
-    }, 720);
+      showGachaAnticipation(card, tier);
+    }, 620);
   }
 
-  function showDrawResult(card) {
+  function showGachaAnticipation(card, tier) {
+    var glowCls = 'glow-' + card.rarity;
+    var hint = card.rarity === 'legendary' ? '황금빛이 번쩍!! 🔥' :
+      card.rarity === 'epic' ? '보랏빛이 반짝!! ✨' :
+      card.rarity === 'rare' ? '파란빛이 두근두근!' : '캡슐이 흔들려요!';
+    pendingReveal = { card: card, tier: tier, opened: false };
+    openSheet('<div class="gacha-event ' + glowCls + '" id="gachaEventStage" data-act="gacha-open">' +
+      '<div class="gacha-rays"></div>' +
+      '<div class="gacha-event-tier">' + tier.emoji + ' ' + esc(tier.name) + '</div>' +
+      '<div class="gacha-event-cap">' +
+        '<svg viewBox="0 0 48 48" width="96" height="96" aria-hidden="true">' + capsuleSVG(24, 24, 21, tier.capColor) + '</svg>' +
+      '</div>' +
+      '<p class="gacha-event-txt">두근두근… ' + hint + '</p>' +
+      '<p class="gacha-event-tap">탭해서 바로 열기!</p>' +
+    '</div>');
+    setTimeout(function () {
+      if (pendingReveal && !pendingReveal.opened) openPendingGacha();
+    }, 1150);
+  }
+
+  function openPendingGacha() {
+    if (!pendingReveal || pendingReveal.opened) return;
+    pendingReveal.opened = true;
+    var card = pendingReveal.card, tier = pendingReveal.tier;
+    pendingReveal = null;
+    gachaBusy = false;
+    showDrawResult(card, tier);
+    if (card.rarity === 'legendary') {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.34, 52);
+    } else if (card.rarity === 'epic') {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.36, 36);
+    } else if (card.rarity === 'rare') {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.38, 18);
+    }
+  }
+
+  function showDrawResult(card, tier) {
     var n = ownedCount(card.id);
     var isNew = n <= 1;
-    openSheet('<div class="draw-stage">' +
-      '<div class="capsule-pop"><svg viewBox="0 0 48 48" width="54" height="54" aria-hidden="true">' + capsuleSVG(24, 24, 21, '#FF8FA3') + '</svg></div>' +
+    var banner = card.rarity === 'legendary' ? '👑 전설 대박!!' :
+      card.rarity === 'epic' ? '💜 에픽 획득!' :
+      card.rarity === 'rare' ? '💎 레어 획득!' : '🎉 카드 획득!';
+    var capColor = (tier && tier.capColor) || '#FF8FA3';
+    openSheet('<div class="draw-stage draw-stage-' + card.rarity + '">' +
+      '<div class="draw-banner rarity-b-' + card.rarity + '">' + banner + (isNew ? ' · NEW!' : '') + '</div>' +
+      '<div class="capsule-pop"><svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">' + capsuleSVG(24, 24, 21, capColor) + '</svg></div>' +
       '<div class="draw-card rarity-' + card.rarity + '">' +
       '<div class="pcard-art">' + cardArtSVG(card) + '</div>' +
-      '<p class="pcard-name" style="font-size:16px;text-align:center;margin:8px 0 2px">' + esc(card.name) + '</p>' +
+      '<p class="pcard-name" style="font-size:17px;text-align:center;margin:8px 0 2px">' + esc(card.name) + '</p>' +
       '<div class="pcard-tag" style="text-align:center">' + RARITY[card.rarity].label + ' · ' + (card.type === 'mob' ? '몹' : '아이템') + '</div>' +
       '<div class="pcard-stats" style="text-align:center">' + esc(cardStatLine(card)) + '</div></div></div>' +
-      '<p class="draw-title">' + esc(card.name) + ' 획득! ' + (n > 1 ? '(×' + n + ')' : '') + '</p>' +
-      '<p class="draw-sub">' + (isNew ? '✨ 새 카드!' : '중복 카드가 ×' + n + '로 쌓였어요') + ' · 수집 ' + collectedCount() + ' / ' + CARDS.length + '장</p>' +
+      '<p class="draw-title">' + esc(card.name) + ' ' + (n > 1 ? '(×' + n + ')' : '') + '</p>' +
+      '<p class="draw-sub">' + (isNew ? '✨ 도감에 새 카드가 추가됐어요!' : '중복 카드가 ×' + n + '로 쌓였어요') + ' · 수집 ' + collectedCount() + ' / ' + CARDS.length + '장</p>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-act="close-sheet">좋아!</button></div>');
   }
 
@@ -3215,6 +3270,7 @@
       case 'idea-status': cycleIdeaStatus(id); break;
       case 'idea-del': deleteIdea(id); break;
       case 'draw': drawCardAnimated(el); break;
+      case 'gacha-open': openPendingGacha(); break;
       case 'reward': redeemReward(id); break;
       case 'reward-ok': confirmReward(id); break;
       case 'day': toggleDay(kind, id, parseInt(el.getAttribute('data-day'), 10)); break;

@@ -618,7 +618,76 @@ button { cursor: pointer; border: 0; background: none; }
   text-align: center;
 }
 .draw-area .btn { width: 100%; }
-.draw-note { margin: 8px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.draw-note { margin: 10px 0 0; font-size: 12.5px; font-weight: 700; color: var(--muted); text-align: center; }
+
+/* 3단계 캡슐 뽑기 티어 버튼 */
+.gacha-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.gacha-tier {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 12px 6px;
+  border-radius: 16px;
+  border: 2px solid var(--blue-200);
+  background: linear-gradient(180deg, #FFFFFF, #F0F7FF);
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+.gacha-tier:active { transform: scale(.96); }
+.gacha-tier.tier-t5 { border-color: #C4B5FD; background: linear-gradient(180deg, #FFFFFF, #F5F3FF); }
+.gacha-tier.tier-t10 { border-color: #FCD34D; background: linear-gradient(180deg, #FFFDF2, #FEF3C7); box-shadow: 0 4px 14px rgba(245, 158, 11, .22); }
+.gacha-tier.is-locked { opacity: .52; filter: grayscale(.3); }
+.gacha-tier .gt-emo { font-size: 22px; line-height: 1.1; }
+.gacha-tier .gt-cost { font-size: 14px; font-weight: 900; color: var(--blue-700); }
+.gacha-tier.tier-t5 .gt-cost { color: #6D28D9; }
+.gacha-tier.tier-t10 .gt-cost { color: #B45309; }
+.gacha-tier .gt-name { font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+.gacha-tier .gt-sub { font-size: 10.5px; font-weight: 800; padding: 2px 6px; border-radius: 999px; background: rgba(255,255,255,.85); color: var(--muted); }
+.gacha-tier.tier-t10 .gt-sub { color: #B45309; background: #FFFBEB; }
+
+/* 두근두근 캡슐 오픈 이벤트 연출 */
+.gacha-event {
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 28px 14px 22px; border-radius: 22px; cursor: pointer;
+  background: radial-gradient(circle at 50% 45%, #E0F2FE, #FFFFFF 72%);
+}
+.gacha-event.glow-rare { background: radial-gradient(circle at 50% 45%, #DBEAFE, #EFF6FF 60%, #FFFFFF 90%); }
+.gacha-event.glow-epic { background: radial-gradient(circle at 50% 45%, #DDD6FE, #F5F3FF 60%, #FFFFFF 90%); }
+.gacha-event.glow-legendary { background: radial-gradient(circle at 50% 45%, #FDE68A, #FEF3C7 55%, #FFFBEB 88%); }
+.gacha-rays {
+  position: absolute; inset: -40%;
+  background: conic-gradient(from 0deg, transparent 0 18deg, rgba(255,255,255,.65) 18deg 36deg, transparent 36deg 54deg, rgba(255,255,255,.65) 54deg 72deg, transparent 72deg 90deg, rgba(255,255,255,.65) 90deg 108deg, transparent 108deg 126deg, rgba(255,255,255,.65) 126deg 144deg, transparent 144deg 162deg, rgba(255,255,255,.65) 162deg 180deg, transparent 180deg 360deg);
+  animation: raysSpin 5s linear infinite;
+  pointer-events: none;
+}
+.gacha-event-tier { position: relative; font-size: 13px; font-weight: 900; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.85); margin-bottom: 14px; color: var(--ink); }
+.gacha-event-cap { position: relative; animation: capWobble .38s ease-in-out infinite alternate; filter: drop-shadow(0 12px 24px rgba(15, 23, 42, .16)); }
+.gacha-event.glow-legendary .gacha-event-cap { filter: drop-shadow(0 0 22px rgba(245, 158, 11, .75)); }
+.gacha-event.glow-epic .gacha-event-cap { filter: drop-shadow(0 0 20px rgba(139, 92, 246, .65)); }
+.gacha-event-txt { position: relative; margin: 16px 0 4px; font-size: 17px; font-weight: 900; color: var(--ink); }
+.gacha-event-tap { position: relative; margin: 0; font-size: 12.5px; font-weight: 800; color: var(--muted); }
+@keyframes raysSpin { to { transform: rotate(360deg); } }
+@keyframes capWobble {
+  0% { transform: rotate(-10deg) scale(1); }
+  100% { transform: rotate(10deg) scale(1.1); }
+}
+
+/* 카드 뽑기 결과 배너 */
+.draw-banner {
+  margin-bottom: 6px; padding: 5px 14px; border-radius: 999px;
+  font-size: 14px; font-weight: 900; letter-spacing: -.01em;
+  background: var(--blue-50); color: var(--blue-700);
+  animation: bannerPop .45s cubic-bezier(.2, 1.3, .4, 1) both;
+}
+.draw-banner.rarity-b-rare { background: #DBEAFE; color: #1D4ED8; }
+.draw-banner.rarity-b-epic { background: #EDE9FE; color: #6D28D9; }
+.draw-banner.rarity-b-legendary { background: linear-gradient(90deg, #FDE68A, #FBBF24, #FDE68A); color: #78350F; box-shadow: 0 4px 14px rgba(245, 158, 11, .35); }
+@keyframes bannerPop { 0% { transform: scale(.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 
 /* 카드 뽑기 연출 */
 .draw-stage { display: grid; place-items: center; padding: 8px 0 4px; perspective: 900px; }
