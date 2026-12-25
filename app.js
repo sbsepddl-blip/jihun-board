@@ -2010,17 +2010,25 @@
       var card = pool[Math.floor(Math.random() * pool.length)] || CARDS[0];
       state.cards.owned[card.id] = ownedCount(card.id) + 1;
       state.cards.draws = (state.cards.draws || 0) + 1;
+      /* 🎁 보너스 별 잭팟 이벤트 (+3 / +5 / +10) */
+      var br = Math.random();
+      var bonusStars = 0;
+      if (br < 0.05) bonusStars = 10;
+      else if (br < 0.16) bonusStars = 5;
+      else if (br < 0.36) bonusStars = 3;
+      if (bonusStars > 0) addStars(bonusStars, '뽑기 보너스 이벤트!');
       save(); render();
-      showGachaAnticipation(card, tier);
+      showGachaAnticipation(card, tier, bonusStars);
     }, 620);
   }
 
-  function showGachaAnticipation(card, tier) {
-    var glowCls = 'glow-' + card.rarity;
-    var hint = card.rarity === 'legendary' ? '황금빛이 번쩍!! 🔥' :
+  function showGachaAnticipation(card, tier, bonusStars) {
+    var glowCls = bonusStars >= 10 ? 'glow-legendary' : ('glow-' + card.rarity);
+    var hint = bonusStars >= 10 ? '잭팟 기운이 폭발한다!! 👑' :
+      card.rarity === 'legendary' ? '황금빛이 번쩍!! 🔥' :
       card.rarity === 'epic' ? '보랏빛이 반짝!! ✨' :
       card.rarity === 'rare' ? '파란빛이 두근두근!' : '캡슐이 흔들려요!';
-    pendingReveal = { card: card, tier: tier, opened: false };
+    pendingReveal = { card: card, tier: tier, bonusStars: bonusStars || 0, opened: false };
     openSheet('<div class="gacha-event ' + glowCls + '" id="gachaEventStage" data-act="gacha-open">' +
       '<div class="gacha-rays"></div>' +
       '<div class="gacha-event-tier">' + tier.emoji + ' ' + esc(tier.name) + '</div>' +
@@ -2038,28 +2046,36 @@
   function openPendingGacha() {
     if (!pendingReveal || pendingReveal.opened) return;
     pendingReveal.opened = true;
-    var card = pendingReveal.card, tier = pendingReveal.tier;
+    var card = pendingReveal.card, tier = pendingReveal.tier, bonusStars = pendingReveal.bonusStars || 0;
     pendingReveal = null;
     gachaBusy = false;
-    showDrawResult(card, tier);
-    if (card.rarity === 'legendary') {
-      confetti(window.innerWidth / 2, window.innerHeight * 0.34, 52);
-    } else if (card.rarity === 'epic') {
-      confetti(window.innerWidth / 2, window.innerHeight * 0.36, 36);
-    } else if (card.rarity === 'rare') {
-      confetti(window.innerWidth / 2, window.innerHeight * 0.38, 18);
+    showDrawResult(card, tier, bonusStars);
+    if (bonusStars >= 10 || card.rarity === 'legendary') {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.34, 58);
+    } else if (bonusStars >= 5 || card.rarity === 'epic') {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.36, 38);
+    } else if (bonusStars > 0 || card.rarity === 'rare') {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.38, 22);
     }
   }
 
-  function showDrawResult(card, tier) {
+  function showDrawResult(card, tier, bonusStars) {
     var n = ownedCount(card.id);
     var isNew = n <= 1;
     var banner = card.rarity === 'legendary' ? '👑 전설 대박!!' :
       card.rarity === 'epic' ? '💜 에픽 획득!' :
       card.rarity === 'rare' ? '💎 레어 획득!' : '🎉 카드 획득!';
     var capColor = (tier && tier.capColor) || '#FF8FA3';
+    var bonusHTML = bonusStars > 0
+      ? '<div class="draw-bonus' + (bonusStars >= 10 ? ' is-jackpot' : '') + '">' +
+        (bonusStars >= 10 ? '👑 잭팟 이벤트! 별 +' + bonusStars + '개 당첨!!' :
+          bonusStars >= 5 ? '🌟 럭키 이벤트! 별 +' + bonusStars + '개 당첨!' :
+          '🎁 보너스 이벤트! 별 +' + bonusStars + '개!') +
+        '</div>'
+      : '';
     openSheet('<div class="draw-stage draw-stage-' + card.rarity + '">' +
       '<div class="draw-banner rarity-b-' + card.rarity + '">' + banner + (isNew ? ' · NEW!' : '') + '</div>' +
+      bonusHTML +
       '<div class="capsule-pop"><svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">' + capsuleSVG(24, 24, 21, capColor) + '</svg></div>' +
       '<div class="draw-card rarity-' + card.rarity + '">' +
       '<div class="pcard-art">' + cardArtSVG(card) + '</div>' +

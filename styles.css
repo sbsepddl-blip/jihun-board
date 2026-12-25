@@ -688,6 +688,17 @@ button { cursor: pointer; border: 0; background: none; }
 .draw-banner.rarity-b-epic { background: #EDE9FE; color: #6D28D9; }
 .draw-banner.rarity-b-legendary { background: linear-gradient(90deg, #FDE68A, #FBBF24, #FDE68A); color: #78350F; box-shadow: 0 4px 14px rgba(245, 158, 11, .35); }
 @keyframes bannerPop { 0% { transform: scale(.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.draw-bonus {
+  margin-bottom: 6px; padding: 6px 14px; border-radius: 999px;
+  font-size: 13.5px; font-weight: 900;
+  background: #FEF3C7; color: #B45309; border: 1.5px solid #FCD34D;
+  animation: bannerPop .55s .15s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.draw-bonus.is-jackpot {
+  background: linear-gradient(90deg, #FDE68A, #F59E0B, #FDE68A);
+  color: #78350F; border-color: #D97706;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, .45);
+}
 
 /* 카드 뽑기 연출 */
 .draw-stage { display: grid; place-items: center; padding: 8px 0 4px; perspective: 900px; }
