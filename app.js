@@ -322,12 +322,14 @@
     return (state.schedule || []).filter(function (s) {
       if (!s || !Array.isArray(s.days)) return false;
       if (timetable) {
+        if (isHoliday(dateKey)) return false;
         if (s.restFrom && s.restTo && dateKey >= s.restFrom && dateKey <= s.restTo) return false;
         if (s.startDate && dateKey < s.startDate) return false;
         if (s.endDate && dateKey > s.endDate) return false;
         if (Array.isArray(s.skipDates) && s.skipDates.indexOf(dateKey) >= 0) return false;
         return s.days.indexOf(wd) >= 0;
       }
+      if (isHoliday(dateKey)) return false;
       if (s.kind === 'school' && schoolOff(dateKey)) return false;
       if (s.restFrom && s.restTo && dateKey >= s.restFrom && dateKey <= s.restTo) return false;
       if (s.startDate && dateKey < s.startDate) return false;
