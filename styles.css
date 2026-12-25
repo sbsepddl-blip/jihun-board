@@ -1407,6 +1407,44 @@ textarea.input { min-height: 76px; resize: vertical; }
 .hw-add-btn { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 54px; margin-top: 10px; font-size: 16.5px; font-weight: 900; border-radius: 16px; }
 .hw-add-btn svg { width: 20px; height: 20px; }
 
+/* ── v30: 준비물·숙제 항목별 작은 '스킵' 버튼 + 스킵됨(되돌리기) ── */
+.prep-line, .hw-line { display: flex; align-items: stretch; gap: 6px; margin-bottom: 6px; }
+.prep-line > .check-row, .hw-line > .hw-item { flex: 1 1 auto; min-width: 0; width: auto; margin-bottom: 0; }
+.skip-btn {
+  flex: 0 0 auto;
+  align-self: center;
+  min-width: 46px;
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: 13px;
+  background: var(--white);
+  border: 1.5px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: transform .12s ease, background .15s ease;
+}
+.skip-btn:active { transform: scale(.96); background: var(--blue-50); }
+.skipped-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-top: 8px; padding: 8px 10px;
+  border-radius: 13px;
+  background: #F5F8FC;
+  border: 1px dashed var(--line-strong);
+}
+.skipped-tag { font-size: 11.5px; font-weight: 900; color: var(--muted); }
+.skipped-chip {
+  min-height: 34px; padding: 0 10px;
+  border-radius: 999px;
+  background: var(--white);
+  border: 1px solid var(--line-strong);
+  color: var(--blue-700);
+  font-size: 12px; font-weight: 800;
+}
+.skipped-chip:active { background: var(--blue-50); }
+
 /* ── 넓은 화면 ───────────────────────────── */
 @media (min-width: 520px) {
   .app { padding-left: 20px; padding-right: 20px; }

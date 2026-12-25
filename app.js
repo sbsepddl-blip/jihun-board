@@ -1,4 +1,4 @@
-/* 지훈이 하루 보드 · app.js (v29)
+/* 지훈이 하루 보드 · app.js (v30)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
@@ -177,17 +177,22 @@
   function dayLog(key, create) {
     var k = key || todayKey();
     if (!state.logs[k]) {
-      if (!create) return { hw: {}, ms: {}, prep: {}, chores: {}, prepBonus: false, allClearBonus: false, stars: 0 };
-      state.logs[k] = { hw: {}, ms: {}, prep: {}, chores: {}, prepBonus: false, allClearBonus: false, stars: 0 };
+      if (!create) return { hw: {}, ms: {}, prep: {}, chores: {}, hwSkipped: {}, prepSkipped: {}, prepBonus: false, allClearBonus: false, stars: 0 };
+      state.logs[k] = { hw: {}, ms: {}, prep: {}, chores: {}, hwSkipped: {}, prepSkipped: {}, prepBonus: false, allClearBonus: false, stars: 0 };
     }
     var log = state.logs[k];
     if (!log.hw) log.hw = {};
     if (!log.ms) log.ms = {};
     if (!log.prep) log.prep = {};
     if (!log.chores) log.chores = {};
+    if (!log.hwSkipped) log.hwSkipped = {};
+    if (!log.prepSkipped) log.prepSkipped = {};
     if (log.stars == null) log.stars = 0;
     return log;
   }
+  /* v30: 오늘만 건너뛴 항목(스킵) — 별 변화 없이 오늘 남은 개수에서 제외 */
+  function isHwSkipped(log, id) { return !!(log && log.hwSkipped && log.hwSkipped[id]); }
+  function isPrepSkipped(log, id) { return !!(log && log.prepSkipped && log.prepSkipped[id]); }
   function starBalance() { return Math.max(0, (state.stars.earned || 0) - (state.stars.spent || 0)); }
   function addStars(n) {
     state.stars.earned = (state.stars.earned || 0) + n;
@@ -365,11 +370,19 @@
     todays.forEach(function (it) { kinds[it.kind] = true; });
     // '매일 챙길 것(always)'은 그날 학교·학원 일정이 있는 날에만 보여요 (휴일·주말 등 쉬는 날엔 숨김)
     var hasAnySchedule = todays.length > 0;
-    return (state.preps || []).filter(function (p) {
+    var list = (state.preps || []).filter(function (p) {
       if (!p) return false;
       if (p.when === 'always') return hasAnySchedule;
       return !!kinds[p.when];
     });
+    // v30: 오늘 비·눈·소나기 예보(state.weather)면 '우산'을 자동으로 1개 추가 (이미 우산 항목이 있으면 중복 금지)
+    if (key === todayKey() && hasAnySchedule && weatherRain()) {
+      var hasUmbrella = list.some(function (p) {
+        return /우산/.test(String(p.title || '')) || /umbrella/i.test(String(p.id || ''));
+      });
+      if (!hasUmbrella) list = list.concat([{ id: 'auto-rain-umbrella', title: '우산', when: 'always', auto: true }]);
+    }
+    return list;
   }
   function prepsToday() { return prepsFor(todayKey()); }
   function homeworkFor(key) {
@@ -409,9 +422,9 @@
     if (!t.total) return false;
     var log = state.logs && state.logs[key];
     if (!log) return false;
-    var hwOk = t.hw.every(function (h) { return log.hw && log.hw[h.id]; });
+    var hwOk = t.hw.every(function (h) { return (log.hw && log.hw[h.id]) || isHwSkipped(log, h.id); });
     var msOk = t.ms.every(function (m) { return log.ms && log.ms[m.id]; });
-    var prOk = t.preps.every(function (p) { return log.prep && log.prep[p.id]; });
+    var prOk = t.preps.every(function (p) { return (log.prep && log.prep[p.id]) || isPrepSkipped(log, p.id); });
     return hwOk && msOk && prOk;
   }
   function isDayClear(key) {
@@ -431,16 +444,17 @@
   }
   function hwLeftToday() {
     var log = dayLog(todayKey(), false);
-    return homeworkToday().filter(function (h) { return !log.hw[h.id]; }).length;
+    return homeworkToday().filter(function (h) { return !log.hw[h.id] && !isHwSkipped(log, h.id); }).length;
   }
   function gameOpen() {
     if (!state.gameLock) return true;
     return hwLeftToday() === 0;
   }
   function todayPossible(extraStars) {
-    var hwN = homeworkToday().length;
+    var log = dayLog(todayKey(), false);
+    var hwN = homeworkToday().filter(function (h) { return !isHwSkipped(log, h.id); }).length;
     var msN = missionsToday().length;
-    var prepN = prepsToday().length;
+    var prepN = prepsToday().filter(function (p) { return !isPrepSkipped(log, p.id); }).length;
     var prepBonus = prepN ? 1 : 0;
     var clearBonus = (hwN + msN + prepN) ? 1 : 0;
     var chN = (state.chores || []).reduce(function (s, c) { return s + Math.max(1, parseInt(c.stars, 10) || 1); }, 0);
@@ -451,7 +465,7 @@
     if ((log.stars || 0) > 0) return true;
     if (log.allClearBonus) return true;
     var any = function (o) { return o && Object.keys(o).some(function (k) { return o[k]; }); };
-    return any(log.hw) || any(log.ms) || any(log.prep) || any(log.chores);
+    return any(log.hw) || any(log.ms) || any(log.prep) || any(log.chores) || any(log.hwSkipped) || any(log.prepSkipped);
   }
   function latestRecordDay() {
     var today = todayKey();
@@ -569,9 +583,9 @@
    * ───────────────────────────────────────────── */
   function pendingCounts() {
     var log = dayLog(todayKey(), false);
-    var preps = prepsToday();
+    var preps = prepsToday().filter(function (p) { return !isPrepSkipped(log, p.id); });
     var prepLeft = preps.filter(function (p) { return !log.prep[p.id]; }).length;
-    var hw = homeworkToday();
+    var hw = homeworkToday().filter(function (h) { return !isHwSkipped(log, h.id); });
     var hwLeft = hw.filter(function (h) { return !log.hw[h.id]; }).length;
     var ms = missionsToday();
     var msLeft = ms.filter(function (m) { return !log.ms[m.id]; }).length;
@@ -737,10 +751,12 @@
       }).join('') + '</div></div>';
   }
 
-  /* ── 준비물 (v8: 소그룹 개편 · v26: 브리핑 카드 안으로 통합) ── */
+  /* ── 준비물 (v8: 소그룹 개편 · v26: 브리핑 카드 안으로 통합 · v30: 항목별 스킵 버튼) ── */
   function prepBodyHTML() {
-    var list = prepsToday();
+    var allList = prepsToday();
     var log = dayLog(todayKey(), false);
+    var skipList = allList.filter(function (p) { return isPrepSkipped(log, p.id); });
+    var list = allList.filter(function (p) { return !isPrepSkipped(log, p.id); });
     var done = list.filter(function (p) { return log.prep[p.id]; }).length;
     var all = list.length > 0 && done === list.length;
     var alwaysItems = list.filter(function (p) { return p.when === 'always'; });
@@ -749,10 +765,13 @@
 
     function rowHTML(p, sub) {
       var on = !!log.prep[p.id];
-      return '<button class="check-row prep-row' + (on ? ' is-done' : '') + '" data-act="prep" data-id="' + esc(p.id) + '">' +
+      return '<div class="prep-line">' +
+        '<button class="check-row prep-row' + (on ? ' is-done' : '') + '" data-act="prep" data-id="' + esc(p.id) + '">' +
         '<span class="check-box">' + ICON.check + '</span>' +
         '<span class="check-text"><span class="check-title">' + esc(p.title) + '</span>' +
-        '<span class="check-sub">' + esc(sub) + '</span></span></button>';
+        '<span class="check-sub">' + esc(sub) + '</span></span></button>' +
+        (on ? '' : '<button class="skip-btn" data-act="prep-skip" data-id="' + esc(p.id) + '" aria-label="' + esc(p.title) + ' 오늘은 건너뛰기">스킵</button>') +
+        '</div>';
     }
     function groupHTML(emoji, title, items, subFn) {
       if (!items.length) return '';
@@ -764,15 +783,21 @@
         '</div>';
     }
 
-    var groups = groupHTML('💧', '매일 챙길 것', alwaysItems, function () { return '매일 챙겨요'; }) +
+    var groups = groupHTML('💧', '매일 챙길 것', alwaysItems, function (p) { return p.id === 'auto-rain-umbrella' ? '비·눈 예보 · 오늘 꼭 챙겨요 ☔' : '매일 챙겨요'; }) +
       groupHTML('🏫', '학교 준비물', schoolItems, function () { return '학교 갈 때 챙겨요'; }) +
       groupHTML('🎒', '학원 준비물', academyItems, function (p) { return (KIND_LABEL[p.when] || '학원') + ' 갈 때'; });
+
+    var skippedHTML = skipList.length ? '<div class="skipped-note"><span class="skipped-tag">스킵됨</span>' +
+      skipList.map(function (p) {
+        return '<button class="skipped-chip" data-act="prep-unskip" data-id="' + esc(p.id) + '" aria-label="' + esc(p.title) + ' 스킵 되돌리기">' + esc(p.title) + ' · 되돌리기 ↩</button>';
+      }).join('') + '</div>' : '';
 
     return '<div class="card-head"><h2 class="card-title"><span class="emo">🎒</span>오늘의 준비물</h2>' +
       (list.length ? '<span class="card-sub">' + done + ' / ' + list.length + '</span>' : '') + '</div>' +
       (all ? '<div class="allclear" style="padding:14px;margin-bottom:12px"><h3 style="font-size:18px">스스로 준비 완료! 멋져요 👍</h3>' +
         '<p>' + (log.prepBonus ? '보너스 별도 받았어요 ⭐' : '') + '</p></div>' : '') +
-      (list.length ? groups : '<p class="brief-empty prep-empty">준비물 없음</p>') +
+      (list.length ? groups : (allList.length ? '<p class="brief-empty prep-empty">오늘 준비물은 모두 스킵했어요</p>' : '<p class="brief-empty prep-empty">준비물 없음</p>')) +
+      skippedHTML +
       (list.length ? '<p class="hint" style="margin-top:8px">다 챙기면 보너스 별 +1 ⭐ (하루 한 번)</p>' : '');
   }
 
@@ -817,14 +842,37 @@
     return (c - 0xAC00) % 28 !== 0;
   }
 
-  /* 날씨 (v27 초간결): state.weather 있으면 '{온도} · {요약}', 없으면 계절 한 줄(추운 겨울날 🧣) */
+  /* v30: 날씨 값(숫자/문자)을 'n°' 형태로 */
+  function tempVal(v) {
+    if (v === undefined || v === null || v === '') return '';
+    var s = String(v).trim();
+    if (!s) return '';
+    if (/^-?\d+(\.\d+)?$/.test(s)) return s + '°';
+    return s;
+  }
+  /* v30: state.weather에 비·눈·소나기 예보가 있으면 true ('우산' 자동 준비물용) */
+  function weatherRain() {
+    var w = state && state.weather;
+    if (!w) return false;
+    if (typeof w === 'string') return /비|눈|소나기/.test(w);
+    if (typeof w === 'object') {
+      if (w.rain === true || w.snow === true || w.rain === 'true' || w.snow === 'true') return true;
+      var txt = [w.summary, w.desc, w.sky, w.condition].join(' ');
+      return /비|눈|소나기/.test(txt);
+    }
+    return false;
+  }
+  /* 날씨 (v30): low/high 있으면 '{최저}° / {최고}° · {요약}', temp 단독도 호환. 없으면 계절 한 줄(추운 겨울날 🧣) */
   function weatherInfo() {
     var w = state && state.weather;
     if (typeof w === 'string' && w.trim()) return { has: true, summary: w.trim(), shortLine: w.trim() };
     if (w && typeof w === 'object') {
       var sky = String(w.summary || w.desc || w.sky || w.condition || '').trim();
       var tempTxt = '';
-      if (w.temp !== undefined && w.temp !== null && w.temp !== '') {
+      var lowT = tempVal(w.low), highT = tempVal(w.high);
+      if (lowT || highT) {
+        tempTxt = (lowT && highT) ? (lowT + ' / ' + highT) : (lowT || highT);
+      } else if (w.temp !== undefined && w.temp !== null && w.temp !== '') {
         tempTxt = String(w.temp).trim();
         if (!/[도°]/.test(tempTxt)) tempTxt += '°';
       }
@@ -1449,13 +1497,14 @@
     var log = dayLog(key, false);
     var hwList = homeworkToday(key);
     var hwDone = hwList.filter(function (h) { return log.hw[h.id]; });
-    var hwLeft = hwList.filter(function (h) { return !log.hw[h.id]; });
+    var hwSkip = hwList.filter(function (h) { return !log.hw[h.id] && isHwSkipped(log, h.id); });
+    var hwLeft = hwList.filter(function (h) { return !log.hw[h.id] && !isHwSkipped(log, h.id); });
     var msList = missionsToday(key);
     var msDone = msList.filter(function (m) { return log.ms[m.id]; });
     var msLeft = msList.filter(function (m) { return !log.ms[m.id]; });
     var chList = state.chores || [];
     var chDone = chList.filter(function (c) { return log.chores && log.chores[c.id]; });
-    var total = hwList.length + msList.length;
+    var total = hwList.length - hwSkip.length + msList.length;
     var doneN = hwDone.length + msDone.length;
     var allDone = total > 0 && hwLeft.length === 0 && msLeft.length === 0;
     var pct = total ? Math.round(doneN / total * 100) : 0;
@@ -1472,13 +1521,20 @@
       : '';
 
     var hwItemsHTML = hwLeft.length ? hwLeft.map(function (h) {
-      return '<button class="hw-item" data-act="hw" data-id="' + esc(h.id) + '">' +
+      return '<div class="hw-line">' +
+        '<button class="hw-item" data-act="hw" data-id="' + esc(h.id) + '">' +
         '<span class="hw-check">' + ICON.check + '</span>' +
         '<span class="hw-text"><span class="hw-title">' + esc(h.title) + '</span>' +
         '<span class="hw-sub">' + (h.once ? '지훈이가 적은 숙제 · 엄마 확인' : '숙제 · 누르면 별 +1') + '</span></span>' +
-        '<span class="hw-star">별 +1</span></button>';
+        '<span class="hw-star">별 +1</span></button>' +
+        '<button class="skip-btn" data-act="hw-skip" data-id="' + esc(h.id) + '" aria-label="' + esc(h.title) + ' 오늘은 건너뛰기">스킵</button>' +
+        '</div>';
     }).join('') : (hwList.length ? '' : '<p class="empty">오늘 할 숙제가 없어요. 신나게 놀아요!</p>');
     var hwDoneBox = doneBoxHTML('오늘 완료한 숙제', hwDone, ui.doneOpen, 'toggle-done', 'hw-undo');
+    var hwSkipBox = hwSkip.length ? '<div class="skipped-note"><span class="skipped-tag">스킵됨</span>' +
+      hwSkip.map(function (h) {
+        return '<button class="skipped-chip" data-act="hw-unskip" data-id="' + esc(h.id) + '" aria-label="' + esc(h.title) + ' 스킵 되돌리기">' + esc(h.title) + ' · 되돌리기 ↩</button>';
+      }).join('') + '</div>' : '';
 
     var msItemsHTML = msLeft.length ? msLeft.map(function (m) {
       return '<button class="hw-item ms-item" data-act="ms" data-id="' + esc(m.id) + '">' +
@@ -1505,6 +1561,7 @@
       '<span class="sec-count">' + hwLeft.length + '개 남음</span></div>' +
       '<div class="hw-card-list">' + hwItemsHTML + '</div>' +
       hwDoneBox +
+      hwSkipBox +
       '<p class="hint" style="margin-top:8px">지훈이가 직접 적어도 돼요! 지우는 건 엄마만 할 수 있어요.</p>' +
       '<button class="btn btn-primary btn-block hw-add-btn" data-act="hw-sheet">' + ICON.plus + ' 학교 숙제 적기</button>' +
       '</div>';
@@ -1535,6 +1592,7 @@
       toast('숙제를 되돌렸어요 · 별 -1');
       return;
     }
+    if (log.hwSkipped && log.hwSkipped[id]) delete log.hwSkipped[id];
     if (el) { el.setAttribute('data-busy', '1'); el.classList.add('poof'); }
     burstFrom(el);
     setTimeout(function () {
@@ -1553,6 +1611,21 @@
         toast('별 +1 ⭐ 최고예요!');
       }
     }, 330);
+  }
+
+  /* v30: 숙제 오늘만 건너뛰기 (별 추가·차감 없음, 남은 개수에서 제외) */
+  function skipHomework(id) {
+    var log = dayLog(todayKey(), true);
+    if (log.hw[id]) { toast('이미 한 숙제예요'); return; }
+    log.hwSkipped[id] = true;
+    save(); render();
+    toast('오늘은 이 숙제 건너뛰어요 · 별 변화 없음');
+  }
+  function unskipHomework(id) {
+    var log = dayLog(todayKey(), true);
+    if (log.hwSkipped) delete log.hwSkipped[id];
+    save(); render();
+    toast('숙제 스킵을 되돌렸어요');
   }
 
   function toggleMission(id, el) {
@@ -1615,7 +1688,8 @@
       return;
     }
     log.prep[id] = true;
-    var list = prepsToday();
+    if (log.prepSkipped && log.prepSkipped[id]) delete log.prepSkipped[id];
+    var list = prepsToday().filter(function (p) { return !isPrepSkipped(log, p.id); });
     var all = list.length > 0 && list.every(function (p) { return log.prep[p.id]; });
     var gained = 0;
     if (all && !log.prepBonus) { log.prepBonus = true; addStars(1); gained += 1; }
@@ -1632,6 +1706,21 @@
       burstFrom(el || document.querySelector('[data-act="prep"][data-id="' + id + '"]'));
       toast('준비물 체크!');
     }
+  }
+
+  /* v30: 준비물 오늘만 건너뛰기 (별 추가·차감 없음, 남은 개수에서 제외) */
+  function skipPrep(id) {
+    var log = dayLog(todayKey(), true);
+    if (log.prep[id]) { toast('이미 챙긴 준비물이에요'); return; }
+    log.prepSkipped[id] = true;
+    save(); render();
+    toast('오늘은 이 준비물 건너뛰어요 · 별 변화 없음');
+  }
+  function unskipPrep(id) {
+    var log = dayLog(todayKey(), true);
+    if (log.prepSkipped) delete log.prepSkipped[id];
+    save(); render();
+    toast('준비물 스킵을 되돌렸어요');
   }
 
   /* ─────────────────────────────────────────────
@@ -3648,6 +3737,10 @@
       case 'ms-undo': toggleMission(id, el); break;
       case 'chore': toggleChore(id, el); break;
       case 'prep': togglePrep(id, el); break;
+      case 'prep-skip': skipPrep(id); break;
+      case 'prep-unskip': unskipPrep(id); break;
+      case 'hw-skip': skipHomework(id); break;
+      case 'hw-unskip': unskipHomework(id); break;
       case 'toggle-done': ui.doneOpen = !ui.doneOpen; render(); break;
       case 'toggle-ms-done': ui.msDoneOpen = !ui.msDoneOpen; render(); break;
       case 'hw-sheet': openHomeworkSheet(); break;
