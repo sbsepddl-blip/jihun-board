@@ -1,4 +1,4 @@
-/* 지훈이 하루 보드 · app.js (v30)
+/* 지훈이 하루 보드 · app.js (v31)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
@@ -889,7 +889,40 @@
     return { has: false, summary: '좋은 날씨', shortLine: '좋은 날씨 ☀️' };
   }
 
-  /* 다정한 자동 인사 (v27: 문장마다 줄바꿈 <br>) */
+  /* v31: 쉬는 날 놀이 제안 한 줄 — 비·눈 / 추운 날 / 맑고 포근한 날 + 날짜로 매일 바뀜 */
+  function restPlayLine() {
+    var w = state && state.weather;
+    var low = null, high = null;
+    if (w && typeof w === 'object') {
+      if (w.low !== undefined && w.low !== null && w.low !== '') low = parseFloat(w.low);
+      if (w.high !== undefined && w.high !== null && w.high !== '') high = parseFloat(w.high);
+      if (isNaN(low)) low = null;
+      if (isNaN(high)) high = null;
+    }
+    var pool;
+    if (weatherRain()) {
+      pool = [
+        '빨리 숙제 끝내고 집에서 영화나 보드게임 어때?',
+        '비·눈 오는 날! 숙제 후 포근하게 레고 놀이 어때?'
+      ];
+    } else if ((low !== null && low <= 0) || (high !== null && high <= 5)) {
+      pool = [
+        '빨리 숙제 끝내고 따뜻하게 옷 입고 잠깐 놀자!',
+        '숙제 후 레고랑 보드게임 한 판 어때?'
+      ];
+    } else {
+      pool = [
+        '빨리 숙제 끝내고 놀자! 자전거 타는 건 어때?',
+        '숙제 끝내고 공원에서 신나게 뛰어놀자!',
+        '오늘은 숙제 싹 끝내고 자전거 타러 가 볼까?'
+      ];
+    }
+    var p = String(todayKey()).split('-');
+    var seed = (parseInt(p[0], 10) || 0) * 372 + (parseInt(p[1], 10) || 0) * 31 + (parseInt(p[2], 10) || 0);
+    return pool[seed % pool.length];
+  }
+
+  /* 다정한 자동 인사 (v27: 문장마다 줄바꿈 <br>, v31: 쉬는 날엔 날씨 맞춤 놀이 제안) */
   function briefGreetHTML() {
     var key = todayKey();
     var items = itemsToday();
@@ -906,7 +939,7 @@
       var t = String(sp.title || '').trim();
       if (t && names.indexOf(t) < 0) names.push(t);
     });
-    if (!names.length) return '지훈아!<br>오늘은 신나는 쉬는 날이야❤️<br>푹 쉬고 놀자!';
+    if (!names.length) return '지훈아!<br>오늘은 신나는 쉬는 날이야❤️<br>' + esc(restPlayLine());
     var core;
     if (names.length === 1) core = names[0];
     else if (names.length === 2) core = names[0] + '랑 ' + names[1];
