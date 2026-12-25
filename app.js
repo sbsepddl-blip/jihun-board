@@ -76,6 +76,9 @@
         { id: 'idea-minigame', author: '엄마', text: '미니 게임 추가하기 (30분? 나중에 디벨롭)', status: 'new', createdAt: '2026-12-25' }
       ],
       memos: [],
+      cheers: [
+        { id: 'cheer-welcome', author: '엄마', text: '지훈아 오늘도 스스로 멋지게 해 보자! 사랑해 💙', createdAt: '2026-12-25' }
+      ],
       shopHistory: [],
       logs: {},
       meta: { deviceId: '', updatedAt: '' }
@@ -610,13 +613,28 @@
       }).join('') + '</div>';
   }
 
+  function cheerCardHTML() {
+    var list = state.cheers || [];
+    var latest = list[0];
+    var body = latest
+      ? '<div class="cheer-msg"><strong>' + esc(latest.author || '엄마') + '</strong> ' + esc(latest.text) + '</div>'
+      : '<div class="cheer-msg cheer-empty">첫 응원 메시지를 남겨 주세요!</div>';
+    return '<div class="card cheer-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:#F0F7FF;border:1.5px solid #CFE4FF;">' +
+      '<div style="min-width:0;flex:1;">' +
+        '<div style="font-size:12px;font-weight:700;color:#2563EB;margin-bottom:4px;">💌 오늘의 응원 한마디' + (list.length > 1 ? ' (' + list.length + ')' : '') + '</div>' +
+        body +
+      '</div>' +
+      '<button class="btn btn-soft" style="flex-shrink:0;padding:10px 12px;font-size:13px;" data-act="cheer-sheet">응원 남기기</button>' +
+    '</div>';
+  }
+
   function viewSchedule() {
     var dow = now().getDay();
     var hero = '<div class="card hero">' +
       '<p class="hero-greet">' + esc(greeting()) + '</p>' +
       '<p class="hero-sub">' + (now().getMonth() + 1) + '월 ' + now().getDate() + '일 ' + DAY_LONG[dow] + ' · 오늘의 별을 모아 봐요</p>' +
       starGaugeHTML() + '</div>';
-    return hero + timelineHTML() + prepSectionHTML() +
+    return hero + cheerCardHTML() + timelineHTML() + prepSectionHTML() +
       '<div class="btn-row"><button class="btn btn-ghost" data-act="tab" data-tab="weekly">📆 주간 시간표 보기</button></div>' +
       '<button class="btn btn-soft btn-lg btn-block" data-act="memo-sheet">✏️ 엄마한테 메모</button>' +
       specialsHTML();
@@ -807,6 +825,47 @@
       '</div>' +
       '<div class="sheet-actions"><button class="btn btn-ghost" data-act="close-sheet">취소</button>' +
       '<button class="btn btn-primary" data-act="memo-add">엄마한테 보내기</button></div>', { focus: '#memoText' });
+  }
+
+  var cheerAuthor = '엄마';
+  var CHEER_CHIPS = ['오늘도 파이팅! 💪', '스스로 잘했어! 👍', '사랑해 지훈아! 💙', '멋진 하루 보내! ✨'];
+
+  function openCheerSheet() {
+    var list = (state.cheers || []).slice(0, 8);
+    var historyHTML = list.length
+      ? '<div style="margin-top:14px;border-top:1px solid #E2EEFF;padding-top:10px;display:flex;flex-direction:column;gap:6px;">' +
+          '<div style="font-size:12px;font-weight:700;color:#64748B;">최근 응원 메시지</div>' +
+          list.map(function (c) {
+            return '<div style="background:#F8FBFF;border-radius:10px;padding:8px 10px;font-size:13px;color:#1E3A5F;">' +
+              '<strong style="color:#2563EB;">' + esc(c.author || '엄마') + '</strong> · ' + esc(c.text) + '</div>';
+          }).join('') +
+        '</div>'
+      : '';
+    openSheet(sheetHead('💌 응원 메시지 남기기', '지훈이 화면 맨 위에 예쁘게 떠요') +
+      '<div class="sheet-body">' +
+        '<div class="quick-chips" style="margin-bottom:8px;">' + ['엄마', '아빠', '서연'].map(function (a) {
+          return '<button class="quick-chip cheer-author-chip' + (a === cheerAuthor ? ' is-on' : '') + '" data-act="cheer-author" data-author="' + esc(a) + '">' + esc(a) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="quick-chips">' + CHEER_CHIPS.map(function (t) {
+          return '<button class="quick-chip" data-act="cheer-chip" data-text="' + esc(t) + '">' + esc(t) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="field"><label>응원 한마디</label>' +
+        '<input class="input" id="cheerText" maxlength="60" placeholder="예: 오늘도 최고야 지훈아!" autocomplete="off"></div>' +
+        historyHTML +
+      '</div>' +
+      '<div class="sheet-actions"><button class="btn btn-ghost" data-act="close-sheet">닫기</button>' +
+      '<button class="btn btn-primary" data-act="cheer-add">응원 보내기 💌</button></div>', { focus: '#cheerText' });
+  }
+
+  function addCheer() {
+    var input = document.getElementById('cheerText');
+    var text = input ? input.value.trim() : '';
+    if (!text) { toast('응원 메시지를 적어 주세요'); if (input) input.focus(); return; }
+    if (!Array.isArray(state.cheers)) state.cheers = [];
+    state.cheers.unshift({ id: uid('cheer'), author: cheerAuthor, text: text, createdAt: new Date().toISOString() });
+    if (state.cheers.length > 50) state.cheers = state.cheers.slice(0, 50);
+    save(); closeSheet(); render();
+    toast('응원 메시지를 보냈어요 💌');
   }
 
   function addMemo() {
@@ -1753,6 +1812,18 @@
         el.classList.toggle('is-on');
         break;
       case 'memo-add': addMemo(); break;
+      case 'cheer-sheet': openCheerSheet(); break;
+      case 'cheer-author':
+        cheerAuthor = el.getAttribute('data-author') || '엄마';
+        Array.prototype.forEach.call(document.querySelectorAll('.cheer-author-chip'), function (b) {
+          b.classList.toggle('is-on', b.getAttribute('data-author') === cheerAuthor);
+        });
+        break;
+      case 'cheer-chip':
+        input = document.getElementById('cheerText');
+        if (input) input.value = el.getAttribute('data-text') || '';
+        break;
+      case 'cheer-add': addCheer(); break;
       case 'memo-done': memoAction(id, true); break;
       case 'memo-del': memoAction(id, false); break;
       case 'mom': openMom(); break;
