@@ -992,12 +992,14 @@ textarea.input { min-height: 76px; resize: vertical; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding-top: 24px; }
 .cal-cell {
   position: relative;
-  aspect-ratio: 1 / 1.06;
+  min-height: 58px;
+  padding: 4px 1px 3px;
   border-radius: 12px;
   background: var(--blue-25);
   border: 1.5px solid var(--line);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px;
   min-width: 0;
+  overflow: visible;
 }
 .cal-cell.is-blank { background: transparent; border-color: transparent; }
 .cal-cell.is-future { opacity: .55; }
@@ -1009,7 +1011,7 @@ textarea.input { min-height: 76px; resize: vertical; }
 .cal-stamp { font-size: 22px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(251, 191, 36, .5)); }
 .cal-stars { font-size: 9.5px; font-weight: 900; color: var(--gold-deep); line-height: 1; white-space: nowrap; }
 .cal-today { position: absolute; top: 2px; right: 3px; padding: 0 5px; border-radius: 999px; background: var(--blue-500); color: #fff; font-size: 8.5px; font-weight: 900; line-height: 1.5; white-space: nowrap; }
-.cal-ev { font-size: 8.5px; line-height: 1.15; font-weight: 800; color: #1b65b8; background: #e3f0ff; border-radius: 5px; padding: 1px 3px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+.cal-ev { font-size: 7.5px; line-height: 1.15; font-weight: 800; color: #1b65b8; background: #e3f0ff; border-radius: 4px; padding: 1px 2px; max-width: calc(100% - 2px); letter-spacing: -0.4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-ev.is-hol { color: #c0394b; background: #ffecef; }
 .cal-char { position: absolute; left: 50%; top: -19px; transform: translateX(-50%); width: 26px; height: 30px; z-index: 3; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(26, 71, 128, .18)); animation: charBob 1.8s ease-in-out infinite; }
 .cal-char svg { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
