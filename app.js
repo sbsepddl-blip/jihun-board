@@ -863,20 +863,18 @@
           daySpecials.map(function (sp) {
             var st = (sp.time || '').match(/\d{1,2}:\d{2}/);
             var tShort = st ? st[0] : (sp.time || '종일');
-            var rangeExtra = (sp.time && sp.time.indexOf('~') >= 0) ? ('<small> · ' + esc(sp.time) + '</small>') : '';
-            return '<div class="week-item"><span class="t">' + esc(tShort) + '</span><span class="n">' + esc(sp.title) + ' <span class="badge badge-soft">특별</span>' + rangeExtra + '</span></div>' +
+            return '<div class="week-item"><span class="t">' + esc(tShort) + '</span><span class="n">' + esc(sp.title) + ' <span class="badge badge-soft">특별</span></span></div>' +
               (sp.memo ? '<div class="week-memo">' + esc(sp.memo) + '</div>' : '');
           }).join('') +
           items.map(function (it) {
             var t = it.start || '—';
-            var extra = [it.place, it.end ? it.start + '~' + it.end : '', it.back ? '귀가 ' + it.back : ''].filter(Boolean).join(' · ');
             var badges = '';
             if (it.restFrom && it.restTo && dayKey >= it.restFrom && dayKey <= it.restTo) badges += ' <span class="badge badge-rest">휴원</span>';
-            var memoTxt = it.memo || '';
-            if (dayKey >= '2027-01-04' && dayKey <= '2027-01-08' && memoTxt.indexOf('돌봄 이동') >= 0) memoTxt = memoTxt.replace('돌봄 이동', '집으로 귀가');
-            return '<div class="week-item"><span class="t">' + esc(t) + '</span><span class="n">' + esc(it.title) + badges +
-              (extra ? '<small> · ' + esc(extra) + '</small>' : '') + '</span></div>' +
-              (memoTxt ? '<div class="week-memo">' + esc(memoTxt) + '</div>' : '');
+            var memoTxt = (it.memo || '').replace(/\d{1,2}:\d{2}까지\s*등교\s*(→\s*)?/g, '').replace(/\d{1,2}:\d{2}\s*픽업/g, '').replace(/\s*·\s*$/g, '').replace(/^\s*·\s*/g, '').trim();
+            if (dayKey >= '2027-01-04' && dayKey <= '2027-01-08' && memoTxt.indexOf('돌봄 이동') >= 0) memoTxt = memoTxt.replace('돌봄 이동', '끝나고 집으로');
+            var subParts = [it.place || '', memoTxt].filter(Boolean);
+            return '<div class="week-item"><span class="t">' + esc(t) + '</span><span class="n">' + esc(it.title) + badges + '</span></div>' +
+              (subParts.length ? '<div class="week-memo">' + esc(subParts.join(' · ')) + '</div>' : '');
           }).join('') + '</div>' : '<p class="week-empty">쉬는 날</p>') +
         '</div>';
     }).join('');
