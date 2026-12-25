@@ -863,7 +863,7 @@
           daySpecials.map(function (sp) {
             var st = (sp.time || '').match(/\d{1,2}:\d{2}/);
             var tShort = st ? st[0] : (sp.time || '종일');
-            return '<div class="week-item"><span class="t">' + esc(tShort) + '</span><span class="n">' + esc(sp.title) + ' <span class="badge badge-soft">특별</span></span></div>' +
+            return '<div class="week-item"><span class="t" style="color:#92400e">' + esc(tShort) + '</span><span class="n" style="color:#92400e;font-weight:800">' + esc(sp.title) + '</span></div>' +
               (sp.memo ? '<div class="week-memo">' + esc(sp.memo) + '</div>' : '');
           }).join('') +
           items.map(function (it) {
