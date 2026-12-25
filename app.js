@@ -1880,21 +1880,15 @@
   ];
 
   function gachaHTML() {
-    var bal = starBalance();
-    var tiersHTML = GACHA_TIERS.map(function (t) {
-      var can = bal >= t.cost;
-      return '<button class="gacha-tier tier-' + t.id + (can ? '' : ' is-locked') + '" data-act="draw" data-tier="' + t.id + '">' +
-        '<span class="gt-emo">' + t.emoji + '</span>' +
-        '<span class="gt-cost">별 ' + t.cost + '개</span>' +
-        '<span class="gt-name">' + t.name + '</span>' +
-        '<span class="gt-sub">' + t.short + '</span>' +
-      '</button>';
-    }).join('');
+    var bal = starBalance(), cost = state.cardCost || 3, can = bal >= cost;
     return '<div class="card gacha-card"><div class="card-head"><h2 class="card-title"><span class="emo">🎰</span>캡슐 뽑기 머신</h2>' +
       '<span class="card-sub">뽑기 ' + (state.cards.draws || 0) + '번 · 수집 ' + collectedCount() + '/' + CARDS.length + '</span></div>' +
       '<div class="gacha-machine" id="gachaMachine">' + gachaSVG() + '</div>' +
-      '<div class="gacha-tiers">' + tiersHTML + '</div>' +
-      '<p class="draw-note">내 별 <b>' + bal + '개</b> · 일반(노멀~전설) · 레어(레어↑ 보장) · 황금(에픽↑ · 전설 50%!)</p></div>';
+      '<div class="gacha-cta">' +
+        '<span class="gacha-badge">⭐ 별 ' + cost + '개 필요</span>' +
+        '<button class="btn btn-gold btn-lg gacha-go' + (can ? '' : ' is-locked') + '" data-act="draw" data-tier="t3">뽑기!</button>' +
+      '</div>' +
+      '<p class="draw-note">' + (can ? '내 별 <b>' + bal + '개</b> · 뽑으면 <b>+3 / +5 / +10 보너스 별</b> 이벤트!' : '별이 ' + (cost - bal) + '개 더 필요해요 · +3/+5/+10 보너스 이벤트!') + '</p></div>';
   }
 
   /* ── 미니게임 카드 ── */
