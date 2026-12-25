@@ -1,7 +1,12 @@
-/* 지훈이 하루 보드 · app.js
+/* 지훈이 하루 보드 · app.js (v8)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
+ *
+ * v8 업그레이드:
+ *  - 일정 탭: '준비물' 소그룹 개편 + '한 달 모아보기' 별 보드 달력
+ *  - 숙제 탭: '숙제 & 할일' (경필쓰기·소마·알림장 / 아침 영양제·정리·책상 / 집안일 돕기)
+ *  - 미션 탭: '미션 & 게임' (규칙 요약·제안, 보상 요청, 캡슐 뽑기 머신, 56종 도감, 1판 미니게임 3종)
  */
 (function () {
   'use strict';
@@ -17,18 +22,18 @@
    * ───────────────────────────────────────────── */
   var ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
   var WEEKDAYS = [1, 2, 3, 4, 5];
+  var STATE_VERSION = 3;
 
   function makeDefaults() {
     return {
-      version: 2,
+      version: STATE_VERSION,
       pin: '0000',
-      boardSize: 10,
       cardCost: 3,
+      gameCost: 2,
+      gameLock: true,
       stars: { earned: 0, spent: 0 },
       homeworks: [
         { id: 'hw-calligraphy', title: '경필쓰기', days: ALL_DAYS.slice(), once: false, date: '' },
-        { id: 'hw-hanja', title: '한자', days: ALL_DAYS.slice(), once: false, date: '' },
-        { id: 'hw-english', title: '영어 (맥시마 앱)', days: ALL_DAYS.slice(), once: false, date: '' },
         { id: 'hw-soma', title: '소마', days: ALL_DAYS.slice(), once: false, date: '' },
         { id: 'hw-note', title: '학교 알림장 확인', days: WEEKDAYS.slice(), once: false, date: '' }
       ],
@@ -36,6 +41,12 @@
         { id: 'ms-vitamin', title: '아침 영양제', days: ALL_DAYS.slice(), once: false, date: '' },
         { id: 'ms-bag-clothes', title: '귀가 후 가방·옷 정리', days: ALL_DAYS.slice(), once: false, date: '' },
         { id: 'ms-desk', title: '책상 정리', days: ALL_DAYS.slice(), once: false, date: '' }
+      ],
+      chores: [
+        { id: 'ch-dish', title: '식탁 닦기', stars: 1 },
+        { id: 'ch-shoes', title: '신발 정리', stars: 1 },
+        { id: 'ch-laundry', title: '빨래 개기 돕기', stars: 2 },
+        { id: 'ch-recycle', title: '분리수거 돕기', stars: 2 }
       ],
       preps: [
         { id: 'prep-pencil', title: '필통 · 알림장', when: 'school' },
@@ -48,6 +59,10 @@
         { id: 'rw-game', title: '게임 20분', cost: 10 },
         { id: 'rw-card', title: '포켓몬 카드 1팩', cost: 30 }
       ],
+      rewardRequests: [],
+      ruleSuggestions: [],
+      rules: [],
+      gameHistory: [],
       schedule: [
         { id: 'sc-school', kind: 'school', title: '신곡초등학교', place: '2학년 2반', days: WEEKDAYS.slice(), start: '08:20', end: '', back: '', memo: '8:20까지 등교', startDate: '', skipDates: [] },
         { id: 'sc-maxima', kind: 'english', title: '맥시마영어학원', place: '', days: WEEKDAYS.slice(), start: '14:00', end: '15:00', back: '', memo: '숙제 앱 따로 있음 · 1/4 시작', startDate: '2027-01-04', skipDates: [] },
@@ -94,8 +109,11 @@
     momUnlocked: false,
     momTab: 'hw',
     doneOpen: false,
+    msDoneOpen: false,
     ideasSeen: 0,
-    sheet: null
+    sheet: null,
+    calMonth: '',
+    game: null
   };
 
   function now() {
@@ -145,13 +163,14 @@
   function dayLog(key, create) {
     var k = key || todayKey();
     if (!state.logs[k]) {
-      if (!create) return { hw: {}, ms: {}, prep: {}, prepBonus: false, stars: 0 };
-      state.logs[k] = { hw: {}, ms: {}, prep: {}, prepBonus: false, stars: 0 };
+      if (!create) return { hw: {}, ms: {}, prep: {}, chores: {}, prepBonus: false, allClearBonus: false, stars: 0 };
+      state.logs[k] = { hw: {}, ms: {}, prep: {}, chores: {}, prepBonus: false, allClearBonus: false, stars: 0 };
     }
     var log = state.logs[k];
     if (!log.hw) log.hw = {};
     if (!log.ms) log.ms = {};
     if (!log.prep) log.prep = {};
+    if (!log.chores) log.chores = {};
     if (log.stars == null) log.stars = 0;
     return log;
   }
@@ -163,9 +182,17 @@
       log.stars = (log.stars || 0) + n;
     }
   }
+  function takeStars(n) {
+    state.stars.spent = (state.stars.spent || 0) + n;
+  }
+  function unearn(n) {
+    state.stars.earned = Math.max(0, (state.stars.earned || 0) - n);
+    var log = dayLog(todayKey(), true);
+    log.stars = Math.max(0, (log.stars || 0) - n);
+  }
 
   /* ─────────────────────────────────────────────
-   * 3. 저장 · 동기화 연결
+   * 3. 저장 · 동기화 연결 · v8 마이그레이션
    * ───────────────────────────────────────────── */
   var saveTimer = null;
   function save(opts) {
@@ -183,38 +210,65 @@
     keys.sort();
     keys.slice(0, keys.length - 70).forEach(function (k) { delete state.logs[k]; });
   }
+  function migrate(st) {
+    if (!st || typeof st !== 'object') return st;
+    if (!st.version || st.version < STATE_VERSION) {
+      // v8: 기본 숙제에서 '한자'와 '영어 (맥시마 앱)' 제거 (기본 id만)
+      if (Array.isArray(st.homeworks)) {
+        st.homeworks = st.homeworks.filter(function (h) {
+          return h && h.id !== 'hw-hanja' && h.id !== 'hw-english';
+        });
+      }
+      st.version = STATE_VERSION;
+    }
+    return st;
+  }
   function load() {
     var raw = null;
     try { raw = localStorage.getItem(STORE_KEY); } catch (e) { raw = null; }
     var saved = null;
     if (raw) { try { saved = JSON.parse(raw); } catch (e) { saved = null; } }
-    state = mergeState(makeDefaults(), saved || {});
+    var wasOld = !!(saved && (!saved.version || saved.version < STATE_VERSION));
+    state = migrate(mergeState(makeDefaults(), saved || {}));
     if (!state.meta || !state.meta.deviceId) {
       state.meta = state.meta || {};
       state.meta.deviceId = 'dev-' + Math.random().toString(36).slice(2, 10);
     }
     sanitize();
+    if (wasOld) {
+      // v7 → v8 마이그레이션 결과를 이 폰에만 조용히 저장 (원격으로 밀어 올리지 않음)
+      pruneLogs();
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* 저장 못 해도 메모리 상태로 동작 */ }
+    }
   }
   function sanitize() {
-    ['homeworks', 'missions', 'preps', 'rewards', 'schedule', 'specials', 'ideas', 'memos', 'shopHistory'].forEach(function (k) {
+    ['homeworks', 'missions', 'chores', 'preps', 'rewards', 'schedule', 'specials', 'ideas', 'memos', 'shopHistory', 'rewardRequests', 'ruleSuggestions', 'rules', 'gameHistory'].forEach(function (k) {
       if (!Array.isArray(state[k])) state[k] = [];
+    });
+    (state.chores || []).forEach(function (c) {
+      if (!c) return;
+      c.stars = Math.max(1, Math.min(5, parseInt(c.stars, 10) || 1));
     });
     if (!state.cards || typeof state.cards !== 'object') state.cards = { owned: {}, draws: 0 };
     if (!state.cards.owned) state.cards.owned = {};
     if (!state.logs || typeof state.logs !== 'object') state.logs = {};
+    Object.keys(state.logs).forEach(function (k) { dayLog(k, true); });
     if (!state.calendar) state.calendar = { holidays: [], vacations: [], reopen: '' };
     if (!Array.isArray(state.calendar.holidays)) state.calendar.holidays = [];
     if (!Array.isArray(state.calendar.vacations)) state.calendar.vacations = [];
     if (!state.stars) state.stars = { earned: 0, spent: 0 };
-    state.boardSize = (state.boardSize === 20 ? 20 : 10);
     state.pin = String(state.pin || '0000').replace(/\D/g, '').slice(0, 4) || '0000';
-    state.cardCost = Math.max(1, parseInt(state.cardCost, 10) || 3);
+    state.cardCost = Math.max(1, Math.min(99, parseInt(state.cardCost, 10) || 3));
+    state.gameCost = Math.max(1, Math.min(99, parseInt(state.gameCost, 10) || 2));
+    state.gameLock = state.gameLock !== false;
+    if (!Array.isArray(state.cheers)) state.cheers = [];
   }
 
   window.JBData = {
     getState: function () { return state; },
+    getUi: function () { return ui; },
     replaceState: function (remote) {
-      state = mergeState(makeDefaults(), remote || {});
+      state = migrate(mergeState(makeDefaults(), remote || {}));
       sanitize();
       save({ fromRemote: true });
       render();
@@ -281,15 +335,21 @@
     itemsToday().forEach(function (it) { k[it.kind] = true; });
     return k;
   }
-  function prepsToday() {
-    var kinds = todayKinds();
+  function prepsFor(key) {
+    var wd = parseYmd(key).getDay();
+    var todays = schFor(key, wd);
+    var kinds = {};
+    todays.forEach(function (it) { kinds[it.kind] = true; });
+    // '매일 챙길 것(always)'은 그날 학교·학원 일정이 있는 날에만 보여요 (휴일·주말 등 쉬는 날엔 숨김)
+    var hasAnySchedule = todays.length > 0;
     return (state.preps || []).filter(function (p) {
       if (!p) return false;
-      if (p.when === 'always') return true;
+      if (p.when === 'always') return hasAnySchedule;
       return !!kinds[p.when];
     });
   }
-  function homeworkToday(key) {
+  function prepsToday() { return prepsFor(todayKey()); }
+  function homeworkFor(key) {
     var k = key || todayKey();
     var wd = parseYmd(k).getDay();
     return (state.homeworks || []).filter(function (h) {
@@ -298,7 +358,8 @@
       return Array.isArray(h.days) && h.days.indexOf(wd) >= 0;
     });
   }
-  function missionsToday(key) {
+  function homeworkToday(key) { return homeworkFor(key || todayKey()); }
+  function missionsFor(key) {
     var k = key || todayKey();
     var wd = parseYmd(k).getDay();
     return (state.missions || []).filter(function (m) {
@@ -307,6 +368,7 @@
       return Array.isArray(m.days) && m.days.indexOf(wd) >= 0;
     });
   }
+  function missionsToday(key) { return missionsFor(key || todayKey()); }
   function specialsUpcoming() {
     var k = todayKey();
     return (state.specials || []).filter(function (s) { return s && s.date >= k; })
@@ -319,7 +381,72 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 5. 화면 공통(토스트 · 컨페티 · 시트)
+   * 5. 하루 목표 · 올클리어 계산
+   * ───────────────────────────────────────────── */
+  function dayTargets(key) {
+    var hw = homeworkFor(key), ms = missionsFor(key), pr = prepsFor(key);
+    return { hw: hw, ms: ms, preps: pr, total: hw.length + ms.length + pr.length };
+  }
+  function dayAllDone(key) {
+    var t = dayTargets(key);
+    if (!t.total) return false;
+    var log = state.logs && state.logs[key];
+    if (!log) return false;
+    var hwOk = t.hw.every(function (h) { return log.hw && log.hw[h.id]; });
+    var msOk = t.ms.every(function (m) { return log.ms && log.ms[m.id]; });
+    var prOk = t.preps.every(function (p) { return log.prep && log.prep[p.id]; });
+    return hwOk && msOk && prOk;
+  }
+  function isDayClear(key) {
+    var log = state.logs && state.logs[key];
+    if (log && log.allClearBonus) return true;
+    return dayAllDone(key);
+  }
+  function checkAllClear() {
+    var key = todayKey();
+    var log = dayLog(key, true);
+    if (log.allClearBonus) return false;
+    if (!dayAllDone(key)) return false;
+    log.allClearBonus = true;
+    log.allClearAt = new Date().toISOString();
+    addStars(1);
+    return true;
+  }
+  function hwLeftToday() {
+    var log = dayLog(todayKey(), false);
+    return homeworkToday().filter(function (h) { return !log.hw[h.id]; }).length;
+  }
+  function gameOpen() {
+    if (!state.gameLock) return true;
+    return hwLeftToday() === 0;
+  }
+  function todayPossible(extraStars) {
+    var hwN = homeworkToday().length;
+    var msN = missionsToday().length;
+    var prepN = prepsToday().length;
+    var prepBonus = prepN ? 1 : 0;
+    var clearBonus = (hwN + msN + prepN) ? 1 : 0;
+    var chN = (state.chores || []).reduce(function (s, c) { return s + Math.max(1, parseInt(c.stars, 10) || 1); }, 0);
+    return hwN + msN + prepBonus + clearBonus + chN + (extraStars || 0);
+  }
+  function logHasActivity(log) {
+    if (!log) return false;
+    if ((log.stars || 0) > 0) return true;
+    if (log.allClearBonus) return true;
+    var any = function (o) { return o && Object.keys(o).some(function (k) { return o[k]; }); };
+    return any(log.hw) || any(log.ms) || any(log.prep) || any(log.chores);
+  }
+  function latestRecordDay() {
+    var today = todayKey();
+    var keys = Object.keys(state.logs || {}).filter(function (k) {
+      return k <= today && logHasActivity(state.logs[k]);
+    }).sort();
+    if (keys.length) return keys[keys.length - 1];
+    return today;
+  }
+
+  /* ─────────────────────────────────────────────
+   * 6. 화면 공통(토스트 · 컨페티 · 시트)
    * ───────────────────────────────────────────── */
   function toast(msg, gold) {
     var root = document.getElementById('toastRoot');
@@ -406,7 +533,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 6. 아이콘
+   * 7. 아이콘
    * ───────────────────────────────────────────── */
   var ICON = {
     calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3.5v3M16 3.5v3M3.5 10h17"/><circle cx="8.5" cy="14" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="14" r="1.1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="14" r="1.1" fill="currentColor" stroke="none"/></svg>',
@@ -421,7 +548,7 @@
   };
 
   /* ─────────────────────────────────────────────
-   * 7. 내비게이션 · 뼈대 렌더
+   * 8. 내비게이션 · 뼈대 렌더
    * ───────────────────────────────────────────── */
   function pendingCounts() {
     var log = dayLog(todayKey(), false);
@@ -431,26 +558,36 @@
     var hwLeft = hw.filter(function (h) { return !log.hw[h.id]; }).length;
     var ms = missionsToday();
     var msLeft = ms.filter(function (m) { return !log.ms[m.id]; }).length;
-    return { prepLeft: prepLeft, prepTotal: preps.length, hwLeft: hwLeft, hwTotal: hw.length, msLeft: msLeft, msTotal: ms.length };
+    return {
+      prepLeft: prepLeft, prepTotal: preps.length,
+      hwLeft: hwLeft, hwTotal: hw.length,
+      msLeft: msLeft, msTotal: ms.length,
+      todoLeft: hwLeft + msLeft
+    };
   }
 
   function renderNav() {
     var nav = document.getElementById('mainNav');
     if (!nav) return;
     var c = pendingCounts();
+    var bal = starBalance();
+    var open = gameOpen();
     var tabs = [
-      { id: 'schedule', label: '일정', icon: ICON.calendar, left: c.prepLeft, word: '준비물' },
-      { id: 'homework', label: '숙제', icon: ICON.homework, left: c.hwLeft, word: '숙제' },
-      { id: 'mission', label: '미션', icon: ICON.mission, left: c.msLeft, word: '미션' }
+      { id: 'schedule', label: '일정', icon: ICON.calendar, left: c.prepLeft, word: '준비물', badge: String(c.prepLeft) },
+      { id: 'homework', label: '숙제', icon: ICON.homework, left: c.todoLeft, word: '할 일', badge: String(c.todoLeft) },
+      { id: 'mission', label: '미션', icon: ICON.mission, badge: '★' + bal, sub: open ? '게임 열림!' : '숙제 끝나면!', starBadge: true }
     ];
     nav.innerHTML = tabs.map(function (t) {
-      var active = (ui.view === t.id || (ui.view === 'weekly' && t.id === 'schedule') || (ui.view === 'mom' && t.id === '') ) ? ' is-active' : '';
-      var badgeClass = t.left === 0 ? ' is-zero' : '';
+      var active = ((t.id === 'schedule' && (ui.view === 'schedule' || ui.view === 'weekly' || ui.view === 'calendar')) ||
+        (t.id === 'homework' && ui.view === 'homework') ||
+        (t.id === 'mission' && (ui.view === 'mission' || ui.view === 'game'))) ? ' is-active' : '';
+      var zero = !t.starBadge && t.left === 0;
+      var sub = t.starBadge ? t.sub : (zero ? '다 했어요' : t.word + ' ' + t.left + '개 남음');
       return '<button class="quad-btn' + active + '" data-act="tab" data-tab="' + t.id + '" aria-label="' + esc(t.label) + '">' +
-        '<span class="quad-badge' + badgeClass + '">' + (t.left === 0 ? '✓' : t.left) + '</span>' +
+        '<span class="quad-badge' + (zero ? ' is-zero' : '') + (t.starBadge ? ' is-star' : '') + '">' + (t.starBadge ? esc(t.badge) : (zero ? '✓' : t.badge)) + '</span>' +
         '<span class="quad-icon">' + t.icon + '</span>' +
         '<span class="quad-label">' + esc(t.label) + '</span>' +
-        '<span class="quad-sub">' + (t.left === 0 ? '다 했어요' : t.word + ' ' + t.left + '개 남음') + '</span>' +
+        '<span class="quad-sub">' + esc(sub) + '</span>' +
         '</button>';
     }).join('');
   }
@@ -482,6 +619,8 @@
     else if (ui.view === 'homework') html = viewHomework();
     else if (ui.view === 'mission') html = viewMission();
     else if (ui.view === 'weekly') html = viewWeekly();
+    else if (ui.view === 'calendar') html = viewCalendar();
+    else if (ui.view === 'game') html = viewGame();
     else if (ui.view === 'mom') html = viewMom();
     else html = viewSchedule();
     root.innerHTML = html;
@@ -489,7 +628,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 8. 일정(오늘) 화면
+   * 9. 일정(오늘) 화면
    * ───────────────────────────────────────────── */
   function greeting() {
     var h = now().getHours();
@@ -502,10 +641,7 @@
 
   function starGaugeHTML() {
     var log = dayLog(todayKey(), false);
-    var hwN = homeworkToday().length;
-    var msN = missionsToday().length;
-    var prepBonus = prepsToday().length ? 1 : 0;
-    var possible = hwN + msN + prepBonus;
+    var possible = todayPossible();
     var earned = log.stars || 0;
     if (possible < earned) possible = earned;
     var pct = possible ? Math.min(100, Math.round(earned / possible * 100)) : 0;
@@ -531,17 +667,6 @@
       } else if (!nextMarked) { nextMarked = true; badge = '<span class="badge badge-next">다음</span>'; }
       return { it: it, cls: cls, badge: badge };
     });
-  }
-
-  function prepChipsHTML(kind) {
-    var log = dayLog(todayKey(), false);
-    var chips = prepsToday().filter(function (p) { return p.when === kind; });
-    if (!chips.length) return '';
-    return '<div class="prep-chips">' + chips.map(function (p) {
-      var on = !!log.prep[p.id];
-      return '<button class="chip' + (on ? ' is-checked' : '') + '" data-act="prep" data-id="' + esc(p.id) + '">' +
-        '<span class="dot"></span>' + esc(p.title) + (on ? ' ✓' : '') + '</button>';
-    }).join('') + '</div>';
   }
 
   function timelineHTML() {
@@ -571,31 +696,47 @@
             '<p class="tl-title">' + esc(it.title) + ' ' + r.badge + '</p>' +
             (sub ? '<p class="tl-sub">' + esc(sub) + '</p>' : '') +
             (it.memo ? '<p class="tl-memo">' + esc(it.memo) + '</p>' : '') +
-            prepChipsHTML(it.kind) +
           '</div></div>';
       }).join('') + '</div></div>';
   }
 
+  /* ── 준비물 (v8: 소그룹 개편) ── */
   function prepSectionHTML() {
     var list = prepsToday();
     var log = dayLog(todayKey(), false);
     var done = list.filter(function (p) { return log.prep[p.id]; }).length;
     var all = list.length > 0 && done === list.length;
-    var order = { school: 1, tkd: 2, soma: 3, english: 4, always: 5, other: 6 };
-    var sorted = list.slice().sort(function (a, b) { return (order[a.when] || 9) - (order[b.when] || 9); });
-    return '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎒</span>내 가방 챙기기</h2>' +
+    var alwaysItems = list.filter(function (p) { return p.when === 'always'; });
+    var schoolItems = list.filter(function (p) { return p.when === 'school'; });
+    var academyItems = list.filter(function (p) { return p.when !== 'always' && p.when !== 'school'; });
+
+    function rowHTML(p, sub) {
+      var on = !!log.prep[p.id];
+      return '<button class="check-row prep-row' + (on ? ' is-done' : '') + '" data-act="prep" data-id="' + esc(p.id) + '">' +
+        '<span class="check-box">' + ICON.check + '</span>' +
+        '<span class="check-text"><span class="check-title">' + esc(p.title) + '</span>' +
+        '<span class="check-sub">' + esc(sub) + '</span></span></button>';
+    }
+    function groupHTML(emoji, title, items, subFn) {
+      if (!items.length) return '';
+      var gDone = items.filter(function (p) { return log.prep[p.id]; }).length;
+      return '<div class="prep-group" data-group="' + esc(title) + '">' +
+        '<div class="prep-group-title"><span class="pg-emoji">' + emoji + '</span><span class="pg-name">' + esc(title) + '</span>' +
+        '<span class="pg-count">' + gDone + ' / ' + items.length + '</span></div>' +
+        items.map(function (p) { return rowHTML(p, subFn(p)); }).join('') +
+        '</div>';
+    }
+
+    var groups = groupHTML('💧', '매일 챙길 것', alwaysItems, function () { return '매일 챙겨요'; }) +
+      groupHTML('🏫', '학교 준비물', schoolItems, function () { return '학교 갈 때 챙겨요'; }) +
+      groupHTML('🎒', '학원 준비물', academyItems, function (p) { return (KIND_LABEL[p.when] || '학원') + ' 갈 때'; });
+
+    return '<div class="card prep-card"><div class="card-head"><h2 class="card-title"><span class="emo">🎒</span>준비물</h2>' +
       '<span class="card-sub">' + done + ' / ' + list.length + '</span></div>' +
       (all ? '<div class="allclear" style="padding:14px;margin-bottom:12px"><h3 style="font-size:18px">스스로 준비 완료! 멋져요 👍</h3>' +
         '<p>' + (log.prepBonus ? '보너스 별도 받았어요 ⭐' : '') + '</p></div>' : '') +
-      (list.length ? sorted.map(function (p) {
-        var on = !!log.prep[p.id];
-        return '<button class="check-row' + (on ? ' is-done' : '') + '" data-act="prep" data-id="' + esc(p.id) + '">' +
-          '<span class="check-box">' + ICON.check + '</span>' +
-          '<span class="check-text"><span class="check-title">' + esc(p.title) + '</span>' +
-          '<span class="check-sub">' + esc(p.when === 'always' ? '매일 챙겨요' : (KIND_LABEL[p.when] || '') + ' 갈 때') + '</span></span>' +
-          '</button>';
-      }).join('') : '<p class="empty">오늘 챙길 준비물이 없어요.</p>') +
-      '<p class="hint" style="margin-top:8px">다 챙기면 보너스 별 +1 ⭐ (하루 한 번)</p></div>';
+      (list.length ? groups : '<p class="empty">오늘 챙길 준비물이 없어요. 쉬는 날엔 가방 챙길 것도 없어요!</p>') +
+      (list.length ? '<p class="hint" style="margin-top:8px">다 챙기면 보너스 별 +1 ⭐ (하루 한 번)</p>' : '') + '</div>';
   }
 
   function specialsHTML() {
@@ -628,20 +769,31 @@
     '</div>';
   }
 
+  function monthEntryHTML() {
+    var latest = latestRecordDay();
+    var log = state.logs[latest];
+    var stars = log ? (log.stars || 0) : 0;
+    return '<button class="month-entry" data-act="cal-open">' +
+      '<span class="month-entry-ico" aria-hidden="true">🗓️</span>' +
+      '<span class="month-entry-text"><b>한 달 모아보기</b>' +
+      '<small>별 보드 달력 · 올클리어 도장 · 오늘까지 ★' + stars + '</small></span>' +
+      '<span class="month-entry-arrow" aria-hidden="true">›</span></button>';
+  }
+
   function viewSchedule() {
     var dow = now().getDay();
     var hero = '<div class="card hero">' +
       '<p class="hero-greet">' + esc(greeting()) + '</p>' +
       '<p class="hero-sub">' + (now().getMonth() + 1) + '월 ' + now().getDate() + '일 ' + DAY_LONG[dow] + ' · 오늘의 별을 모아 봐요</p>' +
       starGaugeHTML() + '</div>';
-    return hero + cheerCardHTML() + timelineHTML() + prepSectionHTML() +
+    return hero + cheerCardHTML() + monthEntryHTML() + timelineHTML() + prepSectionHTML() +
       '<div class="btn-row"><button class="btn btn-ghost" data-act="tab" data-tab="weekly">📆 주간 시간표 보기</button></div>' +
       '<button class="btn btn-soft btn-lg btn-block" data-act="memo-sheet">✏️ 엄마한테 메모</button>' +
       specialsHTML();
   }
 
   /* ─────────────────────────────────────────────
-   * 9. 주간 시간표
+   * 10. 주간 시간표
    * ───────────────────────────────────────────── */
   function viewWeekly() {
     var order = [1, 2, 3, 4, 5, 6, 0];
@@ -677,56 +829,185 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 10. 숙제 화면
+   * 11. 한 달 모아보기 (별 보드 달력 + 지훈이 캐릭터)
    * ───────────────────────────────────────────── */
-  function viewHomework() {
-    var key = todayKey();
-    var log = dayLog(key, false);
-    var list = homeworkToday(key);
-    var doneIds = list.filter(function (h) { return log.hw[h.id]; });
-    var left = list.filter(function (h) { return !log.hw[h.id]; });
-    var allClear = list.length > 0 && left.length === 0;
-    var shape = '';
-    var head = '<div class="card hero"><div class="card-head" style="margin-bottom:6px">' +
-      '<div><p class="hero-greet" style="font-size:21px">오늘 숙제</p>' +
-      '<p class="hero-sub">' + (list.length ? (left.length ? left.length + '개 남았어요!' : '오늘 숙제 끝!') : '오늘은 숙제가 없어요') + '</p></div>' +
-      '<span class="badge badge-soft">' + doneIds.length + ' / ' + list.length + '</span></div>' +
-      '<div class="gauge-track" style="margin-top:8px"><div class="gauge-fill' + (allClear ? ' is-gold' : '') + '" style="width:' +
-      (list.length ? Math.round(doneIds.length / list.length * 100) : 0) + '%"></div></div></div>';
+  var CHAR_ROWS = [
+    '....hhhh....', '...hhhhhh...', '..hhhhhhhh..', '..hssssssh..',
+    '..hssssssh..', '..hskssksh..', '..hssmmssh..', '.sbbbbbbbbs.',
+    '.sbbbybbbbs.', '..bbbbbbbb..', '..bbbbbbbb..', '..pp....pp..',
+    '..pp....pp..', '.wwww..wwww.'
+  ];
+  var CHAR_COLORS = { h: '#2B3A55', s: '#FFE0BD', k: '#12263D', m: '#D98A8A', b: '#60A5FA', y: '#FBBF24', p: '#34407A', w: '#FFFFFF' };
 
-    if (allClear) {
-      shape = '<div class="allclear"><h3>오늘 숙제 올클리어! 🎉</h3><p>지훈이 최고! 별도 ' + doneIds.length + '개 모았어요</p>' +
-        '<div class="big-stars">★ ★ ★</div></div>';
-    }
-
-    var itemsHTML = left.length ? left.map(function (h) {
-      return '<button class="hw-item" data-act="hw" data-id="' + esc(h.id) + '">' +
-        '<span class="hw-check">' + ICON.check + '</span>' +
-        '<span class="hw-text"><span class="hw-title">' + esc(h.title) + '</span>' +
-        '<span class="hw-sub">' + (h.once ? '지훈이가 적은 숙제 · 엄마 확인' : '매일 숙제') + '</span></span>' +
-        '<span class="hw-star">별 +1</span></button>';
-    }).join('') : (list.length ? '' : '<p class="empty">오늘 할 숙제가 없어요. 신나게 놀아요!</p>');
-
-    var doneHTML = '';
-    if (doneIds.length) {
-      doneHTML = '<button class="done-toggle" data-act="toggle-done">' +
-        '<span>오늘 완료한 숙제 (' + doneIds.length + '개)</span><span>' + (ui.doneOpen ? '접기 ▲' : '펼치기 ▼') + '</span></button>';
-      if (ui.doneOpen) {
-        doneHTML += '<div class="done-list">' + doneIds.map(function (h) {
-          return '<div class="done-row"><span class="t">' + esc(h.title) + '</span>' +
-            '<button class="btn btn-sm btn-ghost" data-act="hw-undo" data-id="' + esc(h.id) + '">되돌리기</button></div>';
-        }).join('') + '</div>';
+  function pixelSVG(rows, colors, cls) {
+    var rects = '';
+    for (var y = 0; y < rows.length; y++) {
+      var row = rows[y];
+      for (var x = 0; x < row.length; x++) {
+        var ch = row[x];
+        if (ch === '.' || !colors[ch]) continue;
+        rects += '<rect x="' + x + '" y="' + y + '" width="1.04" height="1.04" fill="' + colors[ch] + '"/>';
       }
     }
+    return '<svg viewBox="0 0 ' + (rows[0] ? rows[0].length : 12) + ' ' + rows.length + '" shape-rendering="crispEdges"' + (cls ? ' class="' + cls + '"' : '') + ' aria-hidden="true">' + rects + '</svg>';
+  }
+  var JIHOON_CHAR_SVG = pixelSVG(CHAR_ROWS, CHAR_COLORS);
 
-    return head + shape + itemsHTML +
-      '<button class="btn btn-primary btn-lg btn-block" data-act="hw-sheet">' + ICON.plus + ' 학교 숙제 적기</button>' +
-      '<p class="hint" style="text-align:center">지훈이가 직접 적어도 돼요! 지우는 건 엄마만 할 수 있어요.</p>' +
-      doneHTML;
+  function calMonthInit() {
+    var d = now();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+  function shiftMonth(mk, delta) {
+    var p = String(mk || calMonthInit()).split('-');
+    var d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1 + delta, 1);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function viewCalendar() {
+    var today = todayKey();
+    var mk = ui.calMonth || calMonthInit();
+    var parts = mk.split('-');
+    var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+    var first = new Date(y, m - 1, 1);
+    var startWd = first.getDay();
+    var daysIn = new Date(y, m, 0).getDate();
+    var latest = latestRecordDay();
+    var monthStars = 0, clearDays = 0;
+    var cells = '';
+    for (var b = 0; b < startWd; b++) cells += '<div class="cal-cell is-blank"></div>';
+    for (var d = 1; d <= daysIn; d++) {
+      var key = y + '-' + pad2(m) + '-' + pad2(d);
+      var log = state.logs[key];
+      var stars = log ? (log.stars || 0) : 0;
+      var clear = isDayClear(key);
+      var isToday = key === today;
+      var future = key > today;
+      if (stars > 0) monthStars += stars;
+      if (clear) clearDays++;
+      var cls = 'cal-cell' + (isToday ? ' is-today' : '') + (clear ? ' is-clear' : '') +
+        (future ? ' is-future' : '') + (key === latest ? ' has-char' : '');
+      cells += '<div class="' + cls + '" data-cal="' + key + '">' +
+        (key === latest ? '<span class="cal-char" title="지훈이 말">' + JIHOON_CHAR_SVG + '</span>' : '') +
+        (clear
+          ? '<span class="cal-stamp" aria-label="올클리어 도장">✨</span><span class="cal-mini">' + d + '</span>'
+          : '<span class="cal-num">' + d + '</span>') +
+        (stars > 0 ? '<span class="cal-stars">★' + stars + '</span>' : '') +
+        (isToday ? '<span class="cal-today">오늘</span>' : '') +
+        '</div>';
+    }
+    var weekHeads = DAY_NAMES.map(function (n, i) {
+      return '<div class="cal-wd' + (i === 0 ? ' is-sun' : i === 6 ? ' is-sat' : '') + '">' + n + '</div>';
+    }).join('');
+    var isCur = mk === calMonthInit();
+    return '<div class="card cal-top">' +
+        '<div class="cal-toprow">' +
+          '<button class="btn btn-sm btn-ghost" data-act="tab" data-tab="schedule">← 일정</button>' +
+          (isCur ? '' : '<button class="btn btn-sm btn-soft" data-act="cal-today">오늘로</button>') +
+        '</div>' +
+        '<div class="cal-monthnav">' +
+          '<button class="cal-navbtn" data-act="cal-prev" aria-label="이전 달">‹</button>' +
+          '<h2 class="cal-monthtitle">' + y + '년 ' + m + '월</h2>' +
+          '<button class="cal-navbtn" data-act="cal-next" aria-label="다음 달">›</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card cal-card">' +
+        '<div class="cal-weekheads">' + weekHeads + '</div>' +
+        '<div class="cal-grid" id="calGrid">' + cells + '</div>' +
+        '<div class="cal-summary"><span>이 달 모은 별 <b>★' + monthStars + '</b></span><span class="dot">·</span><span>올클리어 <b>' + clearDays + '일</b></span></div>' +
+        '<div class="cal-legend">' +
+          '<span><i class="lg lg-clear">✨</i>올클리어 도장</span>' +
+          '<span><i class="lg lg-star">★</i>모은 별 개수</span>' +
+          '<span><i class="lg lg-char">' + JIHOON_CHAR_SVG + '</i>지훈이 말</span>' +
+        '</div>' +
+      '</div>';
   }
 
   /* ─────────────────────────────────────────────
-   * 11. 숙제 · 준비물 체크 동작
+   * 12. 숙제 & 할일 화면
+   * ───────────────────────────────────────────── */
+  function doneBoxHTML(title, items, open, toggleAct, undoAct) {
+    if (!items.length) return '';
+    var listHTML = open
+      ? '<div class="done-list" data-done-list="' + esc(title) + '">' + items.map(function (it) {
+          return '<div class="done-row"><span class="done-check">✓</span><span class="t">' + esc(it.title) + '</span>' +
+            '<button class="btn btn-sm btn-undo" data-act="' + undoAct + '" data-id="' + esc(it.id) + '">↩ 되돌리기</button></div>';
+        }).join('') + '</div>'
+      : '';
+    return '<button class="done-toggle' + (open ? ' is-open' : '') + '" data-act="' + toggleAct + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      '<span class="done-toggle-label"><span class="done-toggle-ico">' + (open ? '📂' : '📁') + '</span>' + esc(title) + ' (' + items.length + '개)</span>' +
+      '<span class="done-toggle-arrow">' + (open ? '접기 ▲' : '펼치기 ▼') + '</span></button>' + listHTML;
+  }
+
+  function viewHomework() {
+    var key = todayKey();
+    var log = dayLog(key, false);
+    var hwList = homeworkToday(key);
+    var hwDone = hwList.filter(function (h) { return log.hw[h.id]; });
+    var hwLeft = hwList.filter(function (h) { return !log.hw[h.id]; });
+    var msList = missionsToday(key);
+    var msDone = msList.filter(function (m) { return log.ms[m.id]; });
+    var msLeft = msList.filter(function (m) { return !log.ms[m.id]; });
+    var chList = state.chores || [];
+    var chDone = chList.filter(function (c) { return log.chores && log.chores[c.id]; });
+    var total = hwList.length + msList.length;
+    var doneN = hwDone.length + msDone.length;
+    var allDone = total > 0 && hwLeft.length === 0 && msLeft.length === 0;
+    var pct = total ? Math.round(doneN / total * 100) : 0;
+    var sub = total === 0 ? '오늘은 숙제와 할일이 없어요' : (allDone ? '오늘 숙제 & 할일 끝!' :
+      [hwLeft.length ? '숙제 ' + hwLeft.length + '개' : '', msLeft.length ? '할일 ' + msLeft.length + '개' : ''].filter(Boolean).join(' · ') + ' 남았어요!');
+    var head = '<div class="card hero"><div class="card-head" style="margin-bottom:6px">' +
+      '<div><p class="hero-greet" style="font-size:21px">숙제 & 할일</p>' +
+      '<p class="hero-sub">' + esc(sub) + '</p></div>' +
+      '<span class="badge badge-soft">' + doneN + ' / ' + total + '</span></div>' +
+      '<div class="gauge-track" style="margin-top:8px"><div class="gauge-fill' + (allDone ? ' is-gold' : '') + '" style="width:' + pct + '%"></div></div></div>';
+
+    var clearBanner = allDone
+      ? '<div class="allclear"><h3>오늘 숙제 & 할일 올클리어! 🎉</h3><p>지훈이 최고! 준비물까지 다 하면 하루 올클리어 도장 ✨</p><div class="big-stars">★ ★ ★</div></div>'
+      : '';
+
+    var hwItemsHTML = hwLeft.length ? hwLeft.map(function (h) {
+      return '<button class="hw-item" data-act="hw" data-id="' + esc(h.id) + '">' +
+        '<span class="hw-check">' + ICON.check + '</span>' +
+        '<span class="hw-text"><span class="hw-title">' + esc(h.title) + '</span>' +
+        '<span class="hw-sub">' + (h.once ? '지훈이가 적은 숙제 · 엄마 확인' : '숙제 · 누르면 별 +1') + '</span></span>' +
+        '<span class="hw-star">별 +1</span></button>';
+    }).join('') : (hwList.length ? '' : '<p class="empty">오늘 할 숙제가 없어요. 신나게 놀아요!</p>');
+    var hwDoneBox = doneBoxHTML('오늘 완료한 숙제', hwDone, ui.doneOpen, 'toggle-done', 'hw-undo');
+
+    var msItemsHTML = msLeft.length ? msLeft.map(function (m) {
+      return '<button class="hw-item ms-item" data-act="ms" data-id="' + esc(m.id) + '">' +
+        '<span class="hw-check">' + ICON.check + '</span>' +
+        '<span class="hw-text"><span class="hw-title">' + esc(m.title) + '</span>' +
+        '<span class="hw-sub">할일 · 누르면 별 +1</span></span>' +
+        '<span class="hw-star">별 +1</span></button>';
+    }).join('') : (msList.length ? '' : '<p class="empty">오늘 할일이 없어요.</p>');
+    var msDoneBox = doneBoxHTML('완료한 할일', msDone, ui.msDoneOpen, 'toggle-ms-done', 'ms-undo');
+
+    var choreHTML = chList.length ? chList.map(function (c) {
+      var on = !!(log.chores && log.chores[c.id]);
+      var st = Math.max(1, parseInt(c.stars, 10) || 1);
+      return '<button class="check-row chore-row' + (on ? ' is-done' : '') + '" data-act="chore" data-id="' + esc(c.id) + '">' +
+        '<span class="check-box">' + ICON.check + '</span>' +
+        '<span class="check-text"><span class="check-title">' + esc(c.title) + '</span>' +
+        '<span class="check-sub">' + (on ? '완료! 별 +' + st + ' 받았어요 (다시 누르면 되돌리기)' : '도와 주고 별 +' + st + ' 받기') + '</span></span>' +
+        '<span class="hw-star">+' + st + '⭐</span></button>';
+    }).join('') : '<p class="empty">집안일 목록이 없어요. 엄마 모드에서 추가해요.</p>';
+
+    return head + clearBanner +
+      '<div class="sec-head"><h2 class="sec-title"><span class="emo">📝</span>숙제</h2><span class="sec-count">' + hwLeft.length + '개 남음</span></div>' +
+      hwItemsHTML +
+      '<button class="btn btn-primary btn-lg btn-block" data-act="hw-sheet">' + ICON.plus + ' 학교 숙제 적기</button>' +
+      '<p class="hint center">지훈이가 직접 적어도 돼요! 지우는 건 엄마만 할 수 있어요.</p>' +
+      hwDoneBox +
+      '<div class="sec-head"><h2 class="sec-title"><span class="emo">✅</span>할일</h2><span class="sec-count">' + msLeft.length + '개 남음</span></div>' +
+      msItemsHTML + msDoneBox +
+      '<div class="card help-card"><div class="card-head"><h2 class="card-title"><span class="emo">🧹</span>추가 포인트 얻기 · 집안일 돕기</h2>' +
+      '<span class="card-sub">' + chDone.length + ' / ' + chList.length + '</span></div>' + choreHTML +
+      '<p class="hint" style="margin-top:8px">집안일을 도우면 별을 더 받아요! 엄마 모드에서 항목과 별 개수를 바꿀 수 있어요.</p></div>';
+  }
+
+  /* ─────────────────────────────────────────────
+   * 13. 숙제 · 할일 · 집안일 · 준비물 체크 동작
    * ───────────────────────────────────────────── */
   function toggleHomework(id, el) {
     if (el && el.getAttribute('data-busy') === '1') return;
@@ -734,54 +1015,112 @@
     var log = dayLog(key, true);
     if (log.hw[id]) {
       delete log.hw[id];
-      state.stars.earned = Math.max(0, (state.stars.earned || 0) - 1);
-      log.stars = Math.max(0, (log.stars || 0) - 1);
+      unearn(1);
       save(); render();
-      toast('숙제를 되돌렸어요');
+      toast('숙제를 되돌렸어요 · 별 -1');
       return;
     }
     if (el) { el.setAttribute('data-busy', '1'); el.classList.add('poof'); }
     burstFrom(el);
     setTimeout(function () {
-      log.hw[id] = true;
+      var l = dayLog(key, true);
+      if (l.hw[id]) return;
+      l.hw[id] = true;
       addStars(1);
+      var cleared = checkAllClear();
       save(); render();
-      var left = homeworkToday(key).filter(function (h) { return !dayLog(key, false).hw[h.id]; }).length;
-      if (left === 0) {
-        confetti(window.innerWidth / 2, window.innerHeight * 0.3, 34);
-        toast('오늘 숙제 올클리어! 🎉 별 +1 ⭐', true);
+      if (cleared) {
+        confetti(window.innerWidth / 2, window.innerHeight * 0.3, 36);
+        toast('하루 올클리어! 🎉 보너스 별 +1 ⭐', true);
+      } else if (hwLeftToday() === 0) {
+        toast('오늘 숙제 끝! 🎉 별 +1 ⭐');
       } else {
         toast('별 +1 ⭐ 최고예요!');
       }
     }, 330);
   }
 
-  function togglePrep(id) {
+  function toggleMission(id, el) {
+    if (el && el.getAttribute('data-busy') === '1') return;
+    var key = todayKey();
+    var log = dayLog(key, true);
+    if (log.ms[id]) {
+      delete log.ms[id];
+      unearn(1);
+      save(); render();
+      toast('할일을 되돌렸어요 · 별 -1');
+      return;
+    }
+    if (el) { el.setAttribute('data-busy', '1'); el.classList.add('poof'); }
+    burstFrom(el);
+    setTimeout(function () {
+      var l = dayLog(key, true);
+      if (l.ms[id]) return;
+      l.ms[id] = true;
+      addStars(1);
+      var cleared = checkAllClear();
+      save(); render();
+      if (cleared) {
+        confetti(window.innerWidth / 2, window.innerHeight * 0.3, 36);
+        toast('하루 올클리어! 🎉 보너스 별 +1 ⭐', true);
+      } else {
+        var left = missionsToday(key).filter(function (m) { return !dayLog(key, false).ms[m.id]; }).length;
+        toast(left === 0 ? '할일 끝! 🎉 별 +1 ⭐' : '별 +1 ⭐ 멋져요!');
+      }
+    }, 330);
+  }
+
+  function toggleChore(id, el) {
+    var c = (state.chores || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!c) return;
+    var key = todayKey();
+    var log = dayLog(key, true);
+    var st = Math.max(1, parseInt(c.stars, 10) || 1);
+    if (log.chores[id]) {
+      delete log.chores[id];
+      unearn(st);
+      save(); render();
+      toast('집안일을 되돌렸어요 · 별 -' + st);
+      return;
+    }
+    log.chores[id] = true;
+    addStars(st);
+    save(); render();
+    burstFrom(el || document.querySelector('[data-act="chore"][data-id="' + id + '"]'));
+    toast('집안일 도우미! 별 +' + st + ' ⭐', true);
+  }
+
+  function togglePrep(id, el) {
     var key = todayKey();
     var log = dayLog(key, true);
     if (log.prep[id]) {
       delete log.prep[id];
       save(); render();
+      toast('준비물 체크를 풀었어요');
       return;
     }
     log.prep[id] = true;
     var list = prepsToday();
     var all = list.length > 0 && list.every(function (p) { return log.prep[p.id]; });
-    if (all && !log.prepBonus) {
-      log.prepBonus = true;
-      addStars(1);
-      save(); render();
-      confetti(window.innerWidth / 2, window.innerHeight * 0.4, 30);
-      toast('스스로 준비 완료! 보너스 별 +1 ⭐', true);
-      return;
-    }
+    var gained = 0;
+    if (all && !log.prepBonus) { log.prepBonus = true; addStars(1); gained += 1; }
+    var cleared = checkAllClear();
+    if (cleared) gained += 1;
     save(); render();
-    if (all) toast('스스로 준비 완료! 멋져요 👍');
-    else burstFrom(document.querySelector('[data-act="prep"][data-id="' + id + '"]'));
+    if (cleared) {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.35, 36);
+      toast('하루 올클리어! 🎉 보너스 별 +' + gained + ' ⭐', true);
+    } else if (all) {
+      confetti(window.innerWidth / 2, window.innerHeight * 0.4, 30);
+      toast('준비물 완벽! 보너스 별 +1 ⭐', true);
+    } else {
+      burstFrom(el || document.querySelector('[data-act="prep"][data-id="' + id + '"]'));
+      toast('준비물 체크!');
+    }
   }
 
   /* ─────────────────────────────────────────────
-   * 12. 지훈이 직접 쓰기(숙제 · 엄마 메모)
+   * 14. 지훈이 직접 쓰기(숙제 · 메모 · 응원 · 보상 요청 · 규칙 제안)
    * ───────────────────────────────────────────── */
   var HW_CHIPS = ['수학 익힘', '받아쓰기', '일기 쓰기', '독서록', '준비물 챙기기'];
   var MEMO_CHIPS = [
@@ -877,8 +1216,70 @@
     toast('엄마한테 메모를 남겼어요 ✏️');
   }
 
+  /* ── 보상 요청 (지훈이 → 엄마 확인) ── */
+  var REQ_CHIPS = [
+    { title: '게임 30분', cost: 15 },
+    { title: '아이스크림 하나', cost: 8 },
+    { title: '포켓몬 카드 2팩', cost: 50 },
+    { title: '레고 미니 세트', cost: 40 }
+  ];
+  function openRewardRequestSheet() {
+    openSheet(sheetHead('갖고 싶은 보상 요청하기', '엄마가 확인하고 상점에 넣어 줄 거예요') +
+      '<div class="sheet-body">' +
+        '<div class="quick-chips">' + REQ_CHIPS.map(function (c) {
+          return '<button class="quick-chip" data-act="req-chip" data-title="' + esc(c.title) + '" data-cost="' + c.cost + '">' + esc(c.title) + ' ★' + c.cost + '</button>';
+        }).join('') + '</div>' +
+        '<div class="field"><label>보상 이름</label><input class="input" id="reqTitle" maxlength="30" placeholder="예: 게임 30분" autocomplete="off"></div>' +
+        '<div class="field"><label>희망 별 개수</label><input class="input" id="reqCost" type="number" min="1" max="99" value="10" inputmode="numeric"></div>' +
+      '</div>' +
+      '<div class="sheet-actions"><button class="btn btn-ghost" data-act="close-sheet">취소</button>' +
+      '<button class="btn btn-primary" data-act="req-add">요청 보내기</button></div>', { focus: '#reqTitle' });
+  }
+  function addRewardRequest() {
+    var t = document.getElementById('reqTitle');
+    var c = document.getElementById('reqCost');
+    var title = t ? t.value.trim() : '';
+    if (!title) { toast('갖고 싶은 보상을 적어 주세요'); if (t) t.focus(); return; }
+    var cost = Math.max(1, Math.min(99, parseInt(c ? c.value : '10', 10) || 10));
+    if (!Array.isArray(state.rewardRequests)) state.rewardRequests = [];
+    state.rewardRequests.unshift({ id: uid('req'), title: title, cost: cost, status: 'pending', by: '지훈', createdAt: new Date().toISOString() });
+    if (state.rewardRequests.length > 40) state.rewardRequests = state.rewardRequests.slice(0, 40);
+    save(); closeSheet(); render();
+    toast('보상 요청을 보냈어요! 엄마가 확인할 거예요 🎁');
+  }
+
+  /* ── 규칙 / 미션 제안 ── */
+  var ruleKind = 'mission';
+  var RULE_CHIPS = ['게임은 숙제 끝나고!', '주말엔 게임 30분!', '양치 3분 채우기', '책 10쪽 읽기'];
+  function openRuleSheet() {
+    ruleKind = 'mission';
+    openSheet(sheetHead('규칙 / 미션 제안하기', '지훈이가 제안하면 엄마가 확인해요') +
+      '<div class="sheet-body">' +
+        '<div class="author-chips">' +
+          '<button class="author-chip is-on" data-act="rule-kind" data-kind="mission">할일로 제안</button>' +
+          '<button class="author-chip" data-act="rule-kind" data-kind="rule">규칙으로 제안</button>' +
+        '</div>' +
+        '<div class="quick-chips">' + RULE_CHIPS.map(function (c) {
+          return '<button class="quick-chip" data-act="rule-chip" data-text="' + esc(c) + '">' + esc(c) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="field"><label>제안 내용</label><input class="input" id="ruleText" maxlength="60" placeholder="예: 게임은 숙제 끝나고!" autocomplete="off"></div>' +
+      '</div>' +
+      '<div class="sheet-actions"><button class="btn btn-ghost" data-act="close-sheet">취소</button>' +
+      '<button class="btn btn-primary" data-act="rule-add">제안 보내기</button></div>', { focus: '#ruleText' });
+  }
+  function addRuleSuggestion() {
+    var t = document.getElementById('ruleText');
+    var text = t ? t.value.trim() : '';
+    if (!text) { toast('제안할 내용을 적어 주세요'); if (t) t.focus(); return; }
+    if (!Array.isArray(state.ruleSuggestions)) state.ruleSuggestions = [];
+    state.ruleSuggestions.unshift({ id: uid('rs'), text: text, kind: ruleKind, status: 'pending', by: '지훈', createdAt: new Date().toISOString() });
+    if (state.ruleSuggestions.length > 40) state.ruleSuggestions = state.ruleSuggestions.slice(0, 40);
+    save(); closeSheet(); render();
+    toast('제안을 보냈어요! 엄마가 확인할 거예요 💡');
+  }
+
   /* ─────────────────────────────────────────────
-   * 13. 픽셀 카드 도록 (오리지널 픽셀 아트)
+   * 15. 픽셀 카드 도감 (56종 · 오리지널 픽셀 아트 코드 생성)
    * ───────────────────────────────────────────── */
   var RARITY = {
     normal: { label: '노멀', weight: 45 },
@@ -887,143 +1288,398 @@
     legendary: { label: '전설', weight: 7 }
   };
 
-  var CARDS = [
-    {
-      id: 'slime', name: '초원 슬라임', type: 'mob', rarity: 'normal', hp: 12, atk: 3,
-      colors: { g: '#6FCF7B', d: '#3F9E55', k: '#123047', w: '#FFFFFF' },
-      art: [
-        '............', '............', '....gggg....', '...gggggg...',
-        '..gggggggg..', '.gggggggggg.', '.ggkggggkgg.', '.gggggggggg.',
-        '.gdggggggdg.', '..dddddddd..', '............', '............'
+  var PALETTES = {
+    grass: { main: '#6FCF7B', dark: '#3F9E55', acc: '#FBBF24', bright: '#FFFFFF' },
+    water: { main: '#6FC3F5', dark: '#2F8FD8', acc: '#BAE6FF', bright: '#EAF7FF' },
+    fire: { main: '#F5875A', dark: '#C2492B', acc: '#FBBF24', bright: '#FFF1D6' },
+    ice: { main: '#A8DCF7', dark: '#5FA9DD', acc: '#E8F8FF', bright: '#FFFFFF' },
+    storm: { main: '#7CA8FF', dark: '#3B6FE0', acc: '#FBBF24', bright: '#EAF1FF' },
+    shadow: { main: '#7C6BA8', dark: '#4B3D74', acc: '#C4A8FF', bright: '#E9E1FF' },
+    gold: { main: '#E9B949', dark: '#B8860B', acc: '#FFF1B8', bright: '#FFFFFF' },
+    star: { main: '#B79CFF', dark: '#7C5CE6', acc: '#FBBF24', bright: '#FFFFFF' },
+    leaf: { main: '#63C28B', dark: '#2E8B62', acc: '#FFE07A', bright: '#F2FFF7' },
+    stone: { main: '#A9B4C2', dark: '#6B7787', acc: '#FBBF24', bright: '#FFFFFF' },
+    sea: { main: '#4FB7C9', dark: '#2A7F93', acc: '#E8F7FF', bright: '#FFFFFF' },
+    night: { main: '#5B6BB5', dark: '#34407A', acc: '#FBBF24', bright: '#F2F5FF' },
+    snow: { main: '#E8F4FF', dark: '#9EC3E6', acc: '#3B82F6', bright: '#FFFFFF' },
+    white: { main: '#F2F6FA', dark: '#B9CADD', acc: '#FBBF24', bright: '#FFFFFF' },
+    toy: { main: '#FFB454', dark: '#D97A1A', acc: '#3B82F6', bright: '#FFF6E8' },
+    bone: { main: '#EFE9DA', dark: '#AEB9C6', acc: '#CBD5E1', bright: '#FFFFFF' },
+    darkmage: { main: '#6D46D8', dark: '#3B2A6B', acc: '#7DE3FF', bright: '#7DE3FF' },
+    lava: { main: '#E4694A', dark: '#9C3B2C', acc: '#FBBF24', bright: '#FFE08A' },
+    snowgreen: { main: '#F2F8FF', dark: '#6B8299', acc: '#9EC9F5', bright: '#FFFFFF' },
+    dragon: { main: '#5B9CF5', dark: '#2F6FE0', acc: '#FBBF24', bright: '#E8F3FF' },
+    starfox: { main: '#F0A05A', dark: '#B56B2E', acc: '#FBBF24', bright: '#FFE9C9' },
+    purple: { main: '#A78BFA', dark: '#6D46D8', acc: '#FBBF24', bright: '#FFFFFF' },
+    rainbow: { main: '#FF9EC4', dark: '#7C5CE6', acc: '#FBBF24', bright: '#FFFFFF' },
+    emerald: { main: '#35C08E', dark: '#1E7F5F', acc: '#9CF0CE', bright: '#FFFFFF' },
+    diamond: { main: '#7DE3FF', dark: '#2AA8D8', acc: '#EAFBFF', bright: '#FFFFFF' },
+    apple: { main: '#FBBF24', dark: '#C8870C', acc: '#6FCF7B', bright: '#FFF6DC' },
+    galaxy: { main: '#7C6BF5', dark: '#3B6FDE', acc: '#7DE3FF', bright: '#FFFFFF' },
+    lavalamp: { main: '#E4694A', dark: '#7A2B1A', acc: '#F97316', bright: '#FBBF24' },
+    woodish: { main: '#A9743F', dark: '#6E4A28', acc: '#FBBF24', bright: '#E9D3B5' },
+    steel: { main: '#CBD5E1', dark: '#8C939B', acc: '#FBBF24', bright: '#FFFFFF' },
+    potionred: { main: '#F26D6D', dark: '#B23A3A', acc: '#FFE1E1', bright: '#FFFFFF' },
+    potionblue: { main: '#5B9CF5', dark: '#2F6FE0', acc: '#EAF4FF', bright: '#FFFFFF' },
+    potionstar: { main: '#B79CFF', dark: '#7C5CE6', acc: '#FBBF24', bright: '#FFFFFF' },
+    chestwood: { main: '#C98B4B', dark: '#7E5226', acc: '#FBBF24', bright: '#FFFFFF' }
+  };
+
+  var MOB_TEMPLATES = {
+    slime: {
+      map: { m: 'main', d: 'dark', k: 'eye' },
+      rows: [
+        '............', '............', '....mmmm....', '...mmmmmm...',
+        '..mmmmmmmm..', '.mmmmmmmmmm.', '.mmkmmmmkmm.', '.mmmmmmmmmm.',
+        '.mddddddddm.', '..dddddddd..', '............', '............'
       ]
     },
-    {
-      id: 'skeleton', name: '네모 해골 궁수', type: 'mob', rarity: 'rare', hp: 20, atk: 7,
-      colors: { b: '#EFE9DA', k: '#23374A', w: '#A9743F', a: '#CBD5E1' },
-      art: [
+    skeleton: {
+      map: { b: 'main', k: 'eye', a: 'acc' },
+      rows: [
         '............', '...bbbbbb...', '..bbbbbbbb..', '..bkkbbkkb..',
         '..bbbbbbbb..', '..bbbbbbbb..', '...bkbkbk...', '....bbbb....',
         '..b.bbbb.b..', '..a.bbbb.a..', '....bbbb....', '............'
       ]
     },
-    {
-      id: 'mage', name: '어둠 마법사', type: 'mob', rarity: 'epic', hp: 26, atk: 12,
-      colors: { v: '#3B2A6B', p: '#6D46D8', c: '#7DE3FF', w: '#A9743F', o: '#7DE3FF' },
-      art: [
+    mage: {
+      map: { v: 'dark', p: 'main', c: 'acc', w: 'wood', o: 'acc' },
+      rows: [
         '............', '....vvvv....', '...vvvvvv...', '..vvccccvv..',
         '..vvvvvvvv..', '...pppppp..o', '..pppppppp.w', '..pppppppp.w',
         '..pppppppp.w', '..pppppppp.w', '...pppppp..w', '............'
       ]
     },
-    {
-      id: 'dokkaebi', name: '용암 뿔 도깨비', type: 'mob', rarity: 'epic', hp: 32, atk: 14,
-      colors: { r: '#E4694A', d: '#9C3B2C', h: '#FFD98A', k: '#2A1512', y: '#FBBF24' },
-      art: [
+    dokkaebi: {
+      map: { r: 'main', d: 'dark', k: 'eye', h: 'acc', y: 'acc' },
+      rows: [
         '............', '.h........h.', '.hh......hh.', '..rrrrrrrr..',
         '..rkkrrkkr..', '..rrrrrrrr..', '..ryyyyyyr..', '..rrrrrrrr..',
         '..rdrrrrdr..', '..dddddddd..', '...d....d...', '............'
       ]
     },
-    {
-      id: 'wolf', name: '눈보라 늑대', type: 'mob', rarity: 'rare', hp: 22, atk: 9,
-      colors: { w: '#F2F8FF', b: '#9EC9F5', k: '#1E3A5F', n: '#6B8299' },
-      art: [
+    wolf: {
+      map: { w: 'main', b: 'acc', k: 'eye', n: 'dark' },
+      rows: [
         '............', '..w......w..', '..ww....ww..', '..wwwwwwww..',
         '..wkkwwkkw..', '..wwwwwwww..', '...wwwwww...', '...wwnnww...',
         '....wwww....', '...bw..wb...', '............', '............'
       ]
     },
-    {
-      id: 'dragon', name: '번개 아기 드래곤', type: 'mob', rarity: 'legendary', hp: 30, atk: 16,
-      colors: { b: '#5B9CF5', d: '#2F6FE0', y: '#FBBF24', w: '#E8F3FF', k: '#10243E' },
-      art: [
+    dragon: {
+      map: { b: 'main', d: 'dark', y: 'acc', w: 'bright', k: 'eye' },
+      rows: [
         '............', '....bb......', '...bbbb.....', '..bbkkbb....',
         '..bbbbbb....', '.w.bbbbbb.y.', '.wwbbbbbbby.', '.wwbbbbbb.y.',
         '...bbbbbb...', '...bb..bb...', '..bb....bb..', '............'
       ]
     },
-    {
-      id: 'fox', name: '별빛 여우', type: 'mob', rarity: 'epic', hp: 24, atk: 11,
-      colors: { o: '#F0A05A', c: '#FFE9C9', k: '#2A1B12', y: '#FBBF24' },
-      art: [
+    fox: {
+      map: { o: 'main', c: 'bright', k: 'eye', y: 'acc' },
+      rows: [
         '............', '..o......o..', '..oo....oo..', '..oooooooo..',
         '..okkookko..', '..ooccccoo..', '...occcco...', '...oocccoo..',
         '....oooo....', '...o....o...', '.....y......', '............'
       ]
     },
-    {
-      id: 'golem', name: '황금 골렘', type: 'mob', rarity: 'legendary', hp: 40, atk: 15,
-      colors: { g: '#E9B949', d: '#B8860B', k: '#3A2A00', l: '#FFE9A8' },
-      art: [
+    golem: {
+      map: { g: 'main', d: 'dark', k: 'eye', l: 'acc' },
+      rows: [
         '............', '..gggggggg..', '..gkkggkkg..', '..gggggggg..',
         '..gggggggg..', '.gglgggglgg.', '.gggggggggg.', '.gggggggggg.',
         '..gggggggg..', '..dd....dd..', '..dd....dd..', '............'
       ]
     },
-    {
-      id: 'pickaxe', name: '나무 곡괭이', type: 'item', rarity: 'normal', effect: '채굴 +1',
-      colors: { w: '#A9743F', s: '#CBD5E1', d: '#8C939B' },
-      art: [
+    turtle: {
+      map: { m: 'main', s: 'dark', l: 'acc', k: 'eye' },
+      rows: [
+        '............', '....mmmm....', '....kmmk....', '...ssssss...',
+        '..ssssssss..', '.ssllssllss.', '.ssssssssss.', '..ssssssss..',
+        '..mmmmmmmm..', '..mm....mm..', '............', '............'
+      ]
+    },
+    owl: {
+      map: { m: 'main', d: 'dark', b: 'bright', k: 'eye', a: 'acc' },
+      rows: [
+        '............', '..m......m..', '..mm....mm..', '..mmmmmmmm..',
+        '..mbkmmkbm..', '..mmmmmmmm..', '..mmmaammm..', '..mmmmmmmm..',
+        '..mmddddmm..', '..mmmmmmmm..', '...m....m...', '............'
+      ]
+    },
+    ghost: {
+      map: { m: 'main', k: 'eye', a: 'acc' },
+      rows: [
+        '............', '....mmmm....', '...mmmmmm...', '..mmmmmmmm..',
+        '..mkkmmkkm..', '..mmmmmmmm..', '..mmmammmm..', '..mmmmmmmm..',
+        '..mmmmmmmm..', '..mm.mm.mm..', '..m..m...m..', '............'
+      ]
+    },
+    robot: {
+      map: { m: 'main', k: 'eye', a: 'acc', d: 'dark' },
+      rows: [
+        '............', '.....aa.....', '.....mm.....', '..mmmmmmmm..',
+        '..mkkmmkkm..', '..mmmmmmmm..', '..mmmmmmmm..', '....dddd....',
+        '..mmmmmmmm..', '..mmammamm..', '...mm..mm...', '............'
+      ]
+    }
+  };
+
+  var ITEM_TEMPLATES = {
+    pickaxe: {
+      map: { w: 'wood', s: 'main', d: 'dark' },
+      rows: [
         '............', '....ssss....', '...ssssss...', '..ss....ss..',
         '.....ww.....', '.....ww.....', '.....ww.....', '.....ww.....',
         '.....ww.....', '.....ww.....', '....dddd....', '............'
       ]
     },
-    {
-      id: 'sword', name: '철 검', type: 'item', rarity: 'normal', effect: '공격 +2',
-      colors: { s: '#D7DEE8', l: '#FFFFFF', h: '#A9743F', g: '#E9B949' },
-      art: [
+    sword: {
+      map: { s: 'main', l: 'bright', h: 'wood', g: 'acc' },
+      rows: [
         '............', '.....ss.....', '....ssss....', '....slls....',
         '....slls....', '....slls....', '....slls....', '...gsssg....',
         '.....hh.....', '.....hh.....', '....gggg....', '............'
       ]
     },
-    {
-      id: 'emerald', name: '에메랄드', type: 'item', rarity: 'rare', effect: '반짝 +2',
-      colors: { e: '#35C08E', d: '#1E7F5F', l: '#9CF0CE' },
-      art: [
+    emerald: {
+      map: { e: 'main', d: 'dark', l: 'bright' },
+      rows: [
         '............', '............', '....eeee....', '...eeeeee...',
         '..eelleeee..', '..eeeeeeee..', '..eeeleeee..', '...eeeeee...',
         '....dddd....', '............', '............', '............'
       ]
     },
-    {
-      id: 'diamond', name: '다이아몬드', type: 'item', rarity: 'epic', effect: '단단함 +3',
-      colors: { c: '#7DE3FF', d: '#2AA8D8', l: '#EAFBFF' },
-      art: [
+    diamond: {
+      map: { c: 'main', d: 'dark', l: 'bright' },
+      rows: [
         '............', '....cccc....', '...cccccc...', '..ccllcccc..',
         '.cccccccccc.', '.cccccccccc.', '..cccccccc..', '...cccccc...',
         '....dddd....', '............', '............', '............'
       ]
     },
-    {
-      id: 'apple', name: '황금 사과', type: 'item', rarity: 'rare', effect: '회복 +3',
-      colors: { y: '#FBBF24', d: '#C8870C', g: '#6FCF7B', w: '#FFF6DC' },
-      art: [
+    apple: {
+      map: { y: 'main', d: 'dark', g: 'acc', w: 'bright' },
+      rows: [
         '............', '.......g....', '......gg....', '.....yyy....',
         '....yyyyy...', '...yyyyyyy..', '...ywwyyyy..', '...yyyyyyy..',
         '....yyyyy...', '.....ddd....', '............', '............'
       ]
     },
-    {
-      id: 'galaxy', name: '은하 블록', type: 'item', rarity: 'legendary', effect: '우주 +4',
-      colors: { p: '#7C6BF5', b: '#3B82F6', w: '#FFFFFF', c: '#7DE3FF' },
-      art: [
+    galaxy: {
+      map: { p: 'main', b: 'dark', w: 'bright', c: 'acc' },
+      rows: [
         '............', '.pppppppppp.', '.pwwbbbbwwp.', '.pwbcccbbwp.',
         '.pwbcccbbwp.', '.pwwbbbbwwp.', '.pppppppppp.', '.ppwwppwwpp.',
         '.pppppppppp.', '............', '............', '............'
       ]
     },
-    {
-      id: 'lavalamp', name: '용암 램프', type: 'item', rarity: 'epic', effect: '빛 +2',
-      colors: { r: '#E4694A', o: '#F97316', y: '#FBBF24', d: '#7A2B1A' },
-      art: [
+    lavalamp: {
+      map: { r: 'main', o: 'acc', y: 'bright', d: 'dark' },
+      rows: [
         '............', '....dddd....', '...dyyyyd...', '..drrrrrrd..',
-        '..droooorrd.', '..droooorrd.', '..drroorrd..', '...drrrrd...',
+        '..droooord..', '..droooord..', '..drroorrd..', '...drrrrd...',
         '....dddd....', '............', '............', '............'
       ]
+    },
+    potion: {
+      map: { m: 'main', l: 'bright', w: 'wood' },
+      rows: [
+        '............', '.....ww.....', '.....ww.....', '....mmmm....',
+        '...mmmmmm...', '..mmmllmmm..', '..mmmmmmmm..', '..mmmmmmmm..',
+        '..mmmmmmmm..', '...mmmmmm...', '....mmmm....', '............'
+      ]
+    },
+    shield: {
+      map: { d: 'dark', m: 'main', l: 'acc' },
+      rows: [
+        '............', '..dddddddd..', '..dmmmmmmd..', '..dmmmmmmd..',
+        '..dmmllmmd..', '..dmmllmmd..', '..dmmmmmmd..', '...dmmmmd...',
+        '....dmmd....', '.....dd.....', '............', '............'
+      ]
+    },
+    key: {
+      map: { m: 'main', a: 'acc' },
+      rows: [
+        '............', '...mmmmmm...', '...mm..mm...', '...mm..mm...',
+        '...mmmmmm...', '.....mm.....', '.....mm.....', '.....mm.....',
+        '.....mmmm.m.', '.....mm.....', '.....mm.mm..', '............'
+      ]
+    },
+    crystal: {
+      map: { m: 'main', l: 'bright', d: 'dark' },
+      rows: [
+        '............', '.....mm.....', '....mmmm....', '...mmllmm...',
+        '..mmllmmmm..', '..mmllmmmm..', '..mmmmmmmm..', '...mmmmmm...',
+        '....mmmm....', '.....mm.....', '............', '............'
+      ]
+    },
+    book: {
+      map: { d: 'dark', m: 'main', a: 'acc' },
+      rows: [
+        '............', '..dddddddd..', '..dmmmmmmd..', '..dmmmmmmd..',
+        '..dmmaammd..', '..dmmaammd..', '..dmmmmmmd..', '..dmmmmmmd..',
+        '..dmmmmmmd..', '..dddddddd..', '............', '............'
+      ]
+    },
+    chest: {
+      map: { a: 'acc', m: 'main', d: 'dark' },
+      rows: [
+        '............', '..aaaaaaaa..', '..mmmmmmmm..', '..mmmmmmmm..',
+        '..aaaaaaaa..', '..mmmmmmmm..', '..mmaaaamm..', '..mmmmmmmm..',
+        '..mmmmmmmm..', '..dddddddd..', '............', '............'
+      ]
     }
+  };
+
+  /* 변형 파츠(왕관 · 불꽃 · 얼음 · 별빛 · 그림자 오라 등) — 'a'=palette.acc, 'b'=palette.bright */
+  var OVERLAYS = {
+    crown: ['...a.a.a....', '...aaaaaa...'],
+    flame: ['.....a..a...', '....aa..aa..', '....ab..ba..'],
+    ice: ['.b........b.', '.a........a.', '.b........b.', '.a........a.'],
+    star: ['.b..........', 'bbb.........', '.b..........', '..........b.', '.........bbb', '..........b.'],
+    shadow: ['.a........a.', '.aa......aa.', '.a........a.'],
+    halo: ['....bbbb....', '..bb....bb..'],
+    wings: ['a..........a', 'aa........aa', 'aa........aa', '.a........a.'],
+    bolt: ['.........a..', '........aa..', '.......aa...', '........aa..', '.........a..'],
+    leaf: ['.....aa.....', '....a..a....'],
+    horn: ['..a......a..', '..aa....aa..', '...a....a...'],
+    bubble: ['...a........', '.a.......a..', '..........a.', '..a.........']
+  };
+
+  /* 아이템 오버레이 행은 y 오프셋을 갖는다 (위쪽 6줄 기준) */
+  var OVERLAY_OFFSETS = { crown: 0, flame: 0, halo: 0, leaf: 0, horn: 0, bolt: 1, bubble: 0, ice: 0, star: 1, shadow: 8, wings: 4 };
+
+  var CARD_SPECS = [
+    /* ── 몹 32종 ── */
+    { id: 'slime', name: '초원 슬라임', type: 'mob', rarity: 'normal', hp: 12, atk: 3, tpl: 'slime', pal: 'grass', ov: '' },
+    { id: 'slime-water', name: '물방울 슬라임', type: 'mob', rarity: 'normal', hp: 13, atk: 3, tpl: 'slime', pal: 'water', ov: 'bubble' },
+    { id: 'slime-fire', name: '불꽃 슬라임', type: 'mob', rarity: 'rare', hp: 15, atk: 5, tpl: 'slime', pal: 'fire', ov: 'flame' },
+    { id: 'slime-crown', name: '왕관 슬라임', type: 'mob', rarity: 'legendary', hp: 20, atk: 8, tpl: 'slime', pal: 'gold', ov: 'crown' },
+    { id: 'skeleton', name: '네모 해골 궁수', type: 'mob', rarity: 'rare', hp: 20, atk: 7, tpl: 'skeleton', pal: 'bone', ov: '' },
+    { id: 'skeleton-ice', name: '얼음 해골 궁수', type: 'mob', rarity: 'epic', hp: 24, atk: 9, tpl: 'skeleton', pal: 'ice', ov: 'ice' },
+    { id: 'skeleton-fire', name: '불꽃 해골 궁수', type: 'mob', rarity: 'epic', hp: 24, atk: 10, tpl: 'skeleton', pal: 'fire', ov: 'flame' },
+    { id: 'mage', name: '어둠 마법사', type: 'mob', rarity: 'epic', hp: 26, atk: 12, tpl: 'mage', pal: 'darkmage', ov: '' },
+    { id: 'mage-storm', name: '번개 마법사', type: 'mob', rarity: 'legendary', hp: 28, atk: 14, tpl: 'mage', pal: 'storm', ov: 'bolt' },
+    { id: 'dokkaebi', name: '용암 뿔 도깨비', type: 'mob', rarity: 'epic', hp: 32, atk: 14, tpl: 'dokkaebi', pal: 'lava', ov: '' },
+    { id: 'dokkaebi-ice', name: '얼음 뿔 도깨비', type: 'mob', rarity: 'rare', hp: 26, atk: 10, tpl: 'dokkaebi', pal: 'ice', ov: 'ice' },
+    { id: 'dokkaebi-shadow', name: '그림자 뿔 도깨비', type: 'mob', rarity: 'epic', hp: 30, atk: 13, tpl: 'dokkaebi', pal: 'shadow', ov: 'shadow' },
+    { id: 'wolf', name: '눈보라 늑대', type: 'mob', rarity: 'rare', hp: 22, atk: 9, tpl: 'wolf', pal: 'snowgreen', ov: '' },
+    { id: 'wolf-leaf', name: '숲 늑대', type: 'mob', rarity: 'normal', hp: 20, atk: 7, tpl: 'wolf', pal: 'leaf', ov: 'leaf' },
+    { id: 'wolf-fire', name: '불꽃 늑대', type: 'mob', rarity: 'rare', hp: 23, atk: 10, tpl: 'wolf', pal: 'fire', ov: 'flame' },
+    { id: 'dragon', name: '번개 아기 드래곤', type: 'mob', rarity: 'legendary', hp: 30, atk: 16, tpl: 'dragon', pal: 'dragon', ov: '' },
+    { id: 'dragon-ice', name: '얼음 아기 드래곤', type: 'mob', rarity: 'epic', hp: 28, atk: 13, tpl: 'dragon', pal: 'ice', ov: 'ice' },
+    { id: 'dragon-fire', name: '불꽃 아기 드래곤', type: 'mob', rarity: 'legendary', hp: 32, atk: 17, tpl: 'dragon', pal: 'fire', ov: 'flame' },
+    { id: 'dragon-gold', name: '황금 아기 드래곤', type: 'mob', rarity: 'legendary', hp: 34, atk: 18, tpl: 'dragon', pal: 'gold', ov: 'crown' },
+    { id: 'fox', name: '별빛 여우', type: 'mob', rarity: 'epic', hp: 24, atk: 11, tpl: 'fox', pal: 'starfox', ov: 'star' },
+    { id: 'fox-leaf', name: '숲 여우', type: 'mob', rarity: 'rare', hp: 22, atk: 9, tpl: 'fox', pal: 'leaf', ov: 'leaf' },
+    { id: 'fox-fire', name: '불꽃 여우', type: 'mob', rarity: 'epic', hp: 25, atk: 12, tpl: 'fox', pal: 'fire', ov: 'flame' },
+    { id: 'golem', name: '황금 골렘', type: 'mob', rarity: 'legendary', hp: 40, atk: 15, tpl: 'golem', pal: 'gold', ov: '' },
+    { id: 'golem-stone', name: '돌 골렘', type: 'mob', rarity: 'rare', hp: 34, atk: 11, tpl: 'golem', pal: 'stone', ov: 'horn' },
+    { id: 'golem-ice', name: '얼음 골렘', type: 'mob', rarity: 'epic', hp: 36, atk: 12, tpl: 'golem', pal: 'ice', ov: 'ice' },
+    { id: 'turtle-grass', name: '초록 거북', type: 'mob', rarity: 'normal', hp: 18, atk: 6, tpl: 'turtle', pal: 'grass', ov: 'leaf' },
+    { id: 'turtle-sea', name: '바다 거북', type: 'mob', rarity: 'rare', hp: 22, atk: 8, tpl: 'turtle', pal: 'sea', ov: 'bubble' },
+    { id: 'owl-night', name: '밤 부엉이', type: 'mob', rarity: 'rare', hp: 21, atk: 9, tpl: 'owl', pal: 'night', ov: 'halo' },
+    { id: 'owl-snow', name: '눈 부엉이', type: 'mob', rarity: 'epic', hp: 24, atk: 11, tpl: 'owl', pal: 'snow', ov: 'ice' },
+    { id: 'ghost-white', name: '하얀 유령', type: 'mob', rarity: 'normal', hp: 16, atk: 6, tpl: 'ghost', pal: 'white', ov: 'bubble' },
+    { id: 'ghost-star', name: '별빛 유령', type: 'mob', rarity: 'epic', hp: 24, atk: 12, tpl: 'ghost', pal: 'star', ov: 'star' },
+    { id: 'robot-toy', name: '장난감 로봇', type: 'mob', rarity: 'rare', hp: 26, atk: 10, tpl: 'robot', pal: 'toy', ov: 'bolt' },
+    /* ── 아이템 ★ 24종 ── */
+    { id: 'pickaxe', name: '나무 곡괭이', type: 'item', rarity: 'normal', effect: '채굴 +1', tpl: 'pickaxe', pal: 'woodish', ov: '' },
+    { id: 'sword', name: '철 검', type: 'item', rarity: 'normal', effect: '공격 +2', tpl: 'sword', pal: 'steel', ov: '' },
+    { id: 'emerald', name: '에메랄드', type: 'item', rarity: 'rare', effect: '반짝 +2', tpl: 'emerald', pal: 'emerald', ov: '' },
+    { id: 'diamond', name: '다이아몬드', type: 'item', rarity: 'epic', effect: '단단함 +3', tpl: 'diamond', pal: 'diamond', ov: '' },
+    { id: 'apple', name: '황금 사과', type: 'item', rarity: 'rare', effect: '회복 +3', tpl: 'apple', pal: 'apple', ov: '' },
+    { id: 'galaxy', name: '은하 블록', type: 'item', rarity: 'legendary', effect: '우주 +4', tpl: 'galaxy', pal: 'galaxy', ov: '' },
+    { id: 'lavalamp', name: '용암 램프', type: 'item', rarity: 'epic', effect: '빛 +2', tpl: 'lavalamp', pal: 'lavalamp', ov: '' },
+    { id: 'potion-red', name: '빨간 포션', type: 'item', rarity: 'normal', effect: '회복 +1', tpl: 'potion', pal: 'potionred', ov: '' },
+    { id: 'potion-blue', name: '파란 포션', type: 'item', rarity: 'rare', effect: '집중 +2', tpl: 'potion', pal: 'potionblue', ov: 'bubble' },
+    { id: 'potion-star', name: '별빛 포션', type: 'item', rarity: 'epic', effect: '반짝 +3', tpl: 'potion', pal: 'potionstar', ov: 'star' },
+    { id: 'shield-wood', name: '나무 방패', type: 'item', rarity: 'normal', effect: '방어 +1', tpl: 'shield', pal: 'woodish', ov: '' },
+    { id: 'shield-steel', name: '강철 방패', type: 'item', rarity: 'rare', effect: '방어 +2', tpl: 'shield', pal: 'steel', ov: '' },
+    { id: 'shield-ice', name: '얼음 방패', type: 'item', rarity: 'epic', effect: '방어 +3', tpl: 'shield', pal: 'ice', ov: 'ice' },
+    { id: 'key-gold', name: '황금 열쇠', type: 'item', rarity: 'rare', effect: '보물 +2', tpl: 'key', pal: 'gold', ov: '' },
+    { id: 'key-ice', name: '얼음 열쇠', type: 'item', rarity: 'epic', effect: '보물 +3', tpl: 'key', pal: 'ice', ov: 'ice' },
+    { id: 'crystal-purple', name: '보라 수정', type: 'item', rarity: 'rare', effect: '마력 +2', tpl: 'crystal', pal: 'purple', ov: '' },
+    { id: 'crystal-ice', name: '얼음 수정', type: 'item', rarity: 'epic', effect: '마력 +3', tpl: 'crystal', pal: 'ice', ov: 'ice' },
+    { id: 'crystal-rainbow', name: '무지개 수정', type: 'item', rarity: 'legendary', effect: '마력 +5', tpl: 'crystal', pal: 'rainbow', ov: 'star' },
+    { id: 'book-magic', name: '마법 책', type: 'item', rarity: 'rare', effect: '지혜 +2', tpl: 'book', pal: 'purple', ov: '' },
+    { id: 'book-star', name: '별빛 책', type: 'item', rarity: 'legendary', effect: '지혜 +4', tpl: 'book', pal: 'star', ov: 'star' },
+    { id: 'chest-wood', name: '보물 상자', type: 'item', rarity: 'epic', effect: '보물 +3', tpl: 'chest', pal: 'chestwood', ov: '' },
+    { id: 'chest-gold', name: '황금 보물 상자', type: 'item', rarity: 'legendary', effect: '보물 +5', tpl: 'chest', pal: 'gold', ov: 'crown' },
+    { id: 'sword-ice', name: '얼음 검', type: 'item', rarity: 'rare', effect: '공격 +3', tpl: 'sword', pal: 'ice', ov: 'ice' },
+    { id: 'sword-fire', name: '불꽃 검', type: 'item', rarity: 'epic', effect: '공격 +4', tpl: 'sword', pal: 'fire', ov: 'flame' }
   ];
+
+  var CARDS = CARD_SPECS.map(function (spec) {
+    var tpl = (spec.type === 'mob' ? MOB_TEMPLATES : ITEM_TEMPLATES)[spec.tpl];
+    var pal = PALETTES[spec.pal] || PALETTES.grass;
+    var base = {
+      eye: pal.eye || '#12263D', bright: pal.bright || '#FFFFFF', wood: pal.wood || '#A9743F',
+      main: pal.main, dark: pal.dark, acc: pal.acc
+    };
+    var rects = [], sil = [];
+    function pushRows(rows, offsetY, mapFn) {
+      for (var y = 0; y < rows.length; y++) {
+        var row = rows[y];
+        for (var x = 0; x < row.length; x++) {
+          var ch = row[x];
+          if (ch === '.') continue;
+          var col = mapFn(ch);
+          if (!col) continue;
+          rects.push({ x: x, y: y + (offsetY || 0), c: col });
+          sil.push([x, y + (offsetY || 0)]);
+        }
+      }
+    }
+    pushRows(tpl.rows, 0, function (ch) { var slot = tpl.map[ch]; return slot ? base[slot] : null; });
+    if (spec.ov && OVERLAYS[spec.ov]) {
+      var off = (spec.type === 'item' || spec.type === 'mob') ? 0 : 0;
+      pushRows(OVERLAYS[spec.ov], off, function (ch) {
+        return ch === 'a' ? pal.acc : ch === 'b' ? (pal.bright || '#FFFFFF') : null;
+      });
+    }
+    return Object.assign({}, spec, { rects: rects, sil: sil });
+  });
+
+  /* 오버레이 위치 보정: 파츠별로 세로 위치를 카드 종류에 맞춰 다르게 적용 */
+  function buildCardRects(card) {
+    var tpl = (card.type === 'mob' ? MOB_TEMPLATES : ITEM_TEMPLATES)[card.tpl];
+    var pal = PALETTES[card.pal] || PALETTES.grass;
+    var base = {
+      eye: pal.eye || '#12263D', bright: pal.bright || '#FFFFFF', wood: pal.wood || '#A9743F',
+      main: pal.main, dark: pal.dark, acc: pal.acc
+    };
+    var rects = [], sil = [];
+    for (var y = 0; y < tpl.rows.length; y++) {
+      var row = tpl.rows[y];
+      for (var x = 0; x < row.length; x++) {
+        var ch = row[x];
+        if (ch === '.') continue;
+        var slot = tpl.map[ch];
+        if (!slot) continue;
+        rects.push({ x: x, y: y, c: base[slot] });
+        sil.push([x, y]);
+      }
+    }
+    if (card.ov && OVERLAYS[card.ov]) {
+      var oy = OVERLAY_OFFSETS[card.ov] || 0;
+      var orows = OVERLAYS[card.ov];
+      for (var oi = 0; oi < orows.length; oi++) {
+        var orow = orows[oi];
+        for (var ox = 0; ox < orow.length; ox++) {
+          var och = orow[ox];
+          if (och === '.') continue;
+          var oc = och === 'a' ? pal.acc : och === 'b' ? (pal.bright || '#FFFFFF') : null;
+          if (!oc) continue;
+          rects.push({ x: ox, y: oi + oy, c: oc });
+          sil.push([ox, oi + oy]);
+        }
+      }
+    }
+    card.rects = rects;
+    card.sil = sil;
+  }
+  CARDS.forEach(buildCardRects);
 
   function cardById(id) {
     for (var i = 0; i < CARDS.length; i++) if (CARDS[i].id === id) return CARDS[i];
@@ -1031,16 +1687,20 @@
   }
   function cardArtSVG(card) {
     if (!card) return '';
-    var rows = card.art || [], rects = '';
-    for (var y = 0; y < rows.length; y++) {
-      var row = rows[y];
-      for (var x = 0; x < row.length; x++) {
-        var ch = row[x];
-        if (ch === '.' || !card.colors[ch]) continue;
-        rects += '<rect x="' + x + '" y="' + y + '" width="1.02" height="1.02" fill="' + card.colors[ch] + '"/>';
-      }
+    var rects = '';
+    for (var i = 0; i < card.rects.length; i++) {
+      var r = card.rects[i];
+      rects += '<rect x="' + r.x + '" y="' + r.y + '" width="1.04" height="1.04" fill="' + r.c + '"/>';
     }
-    return '<svg viewBox="0 0 ' + (rows[0] ? rows[0].length : 12) + ' ' + rows.length + '" shape-rendering="crispEdges" role="img" aria-label="' + esc(card.name) + '">' + rects + '</svg>';
+    return '<svg viewBox="0 0 12 12" shape-rendering="crispEdges" role="img" aria-label="' + esc(card.name) + '">' + rects + '</svg>';
+  }
+  function cardSilhouetteSVG(card) {
+    if (!card) return '';
+    var rects = '';
+    for (var i = 0; i < card.sil.length; i++) {
+      rects += '<rect x="' + card.sil[i][0] + '" y="' + card.sil[i][1] + '" width="1.02" height="1.02" fill="#C9DAEC"/>';
+    }
+    return '<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">' + rects + '</svg>';
   }
   function cardStatLine(card) {
     if (card.type === 'mob') return 'HP ' + card.hp + ' · ATK ' + card.atk;
@@ -1052,7 +1712,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 14. 미션 화면(퀴스트 · 스티커 · 상점 · 도록)
+   * 16. 미션 & 게임 화면
    * ───────────────────────────────────────────── */
   function nextRewardInfo() {
     var bal = starBalance();
@@ -1067,52 +1727,125 @@
     };
   }
 
-  function stickerBoardHTML() {
-    var size = state.boardSize === 20 ? 20 : 10;
-    var earned = state.stars.earned || 0;
-    var filled = earned % size;
-    if (earned > 0 && filled === 0) filled = size;
-    var cells = '';
-    for (var i = 0; i < size; i++) {
-      cells += '<div class="stamp' + (i < filled ? ' is-on' : '') + '">' + (i < filled ? '★' : '') + '</div>';
-    }
-    var left = filled >= size ? 0 : size - filled;
+  function starCardHTML() {
+    var nr = nextRewardInfo();
     return '<div class="card star-card"><div class="star-top"><div><div class="star-big">' +
       '<span class="star-icon">★</span><span class="num">' + starBalance() + '</span><span class="unit">개</span></div>' +
       '<p class="star-caption">쓸 수 있는 별 · 지금까지 모은 별 ' + (state.stars.earned || 0) + '개</p></div>' +
       '<div class="star-next">보상 상점에서<br>별을 쓸 수 있어요</div></div>' +
-      '<div class="sticker-board size-' + size + '">' + cells + '</div>' +
-      '<div class="board-foot"><span>칭찬스티커 판 (' + size + '칸)</span>' +
-      '<span class="' + (left === 0 ? 'board-full' : '') + '">' + (left === 0 ? '판 하나 완성! 🎉' : left + '개 더 모으면 한 판 완성!') + '</span></div>' +
-      (function () {
-        var nr = nextRewardInfo();
-        if (!nr) return '<div class="next-reward"><span class="lbl">🎁 모든 보상을 받을 수 있어요!</span></div>';
-        return '<div class="next-reward"><div class="next-top"><span class="lbl">🎁 다음 보상 · ' + esc(nr.title) + '</span>' +
+      (nr ? '<div class="next-reward"><div class="next-top"><span class="lbl">🎁 다음 보상 · ' + esc(nr.title) + '</span>' +
           '<span class="num">' + nr.left + '개 남음</span></div>' +
-          '<div class="gauge-track" style="height:12px"><div class="gauge-fill is-gold" style="width:' + nr.pct + '%"></div></div></div>';
-      })() + '</div>';
+          '<div class="gauge-track" style="height:12px"><div class="gauge-fill is-gold" style="width:' + nr.pct + '%"></div></div></div>'
+        : '<div class="next-reward"><span class="lbl">🎁 모든 보상을 받을 수 있어요!</span></div>') + '</div>';
   }
 
-  function missionListHTML() {
-    var key = todayKey();
-    var log = dayLog(key, false);
-    var list = missionsToday(key);
-    var done = list.filter(function (m) { return log.ms[m.id]; }).length;
-    return '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">⭐</span>오늘의 퀘스트</h2>' +
-      '<span class="card-sub">' + done + ' / ' + list.length + '</span></div>' +
-      (list.length ? list.map(function (m) {
-        var on = !!log.ms[m.id];
-        return '<button class="check-row' + (on ? ' is-done' : '') + '" data-act="ms" data-id="' + esc(m.id) + '">' +
-          '<span class="check-box">' + ICON.check + '</span>' +
-          '<span class="check-text"><span class="check-title">' + esc(m.title) + '</span>' +
-          '<span class="check-sub">' + (on ? '완료! 별 +1 받았어요' : '탭하면 별 +1') + '</span></span>' +
-          '<span class="hw-star">' + (on ? '완료' : '별 +1') + '</span></button>';
-      }).join('') : '<p class="empty">오늘의 퀘스트가 없어요. 엄마 모드에서 추가할 수 있어요.</p>') +
-      '<p class="hint" style="margin-top:6px">퀘스트는 엄마가 자유롭게 고칠 수 있어요.</p></div>';
+  function rulesCardHTML() {
+    var rows = [
+      { emoji: '📝', text: '숙제 하나 하면', star: '+1 ⭐' },
+      { emoji: '✅', text: '할일 하나 하면', star: '+1 ⭐' },
+      { emoji: '🎒', text: '준비물 다 챙기면', star: '+1 ⭐' },
+      { emoji: '🧹', text: '집안일 돕기', star: '+1~2 ⭐' },
+      { emoji: '✨', text: '하루 올클리어', star: '+1 ⭐' }
+    ];
+    var custom = state.rules || [];
+    return '<div class="card rules-card"><div class="card-head"><h2 class="card-title"><span class="emo">⭐</span>별 모으는 규칙</h2>' +
+      '<span class="card-sub">한눈에 보기</span></div>' +
+      '<div class="rule-list">' + rows.map(function (r) {
+        return '<div class="rule-row"><span class="re">' + r.emoji + '</span><span class="rt">' + esc(r.text) + '</span><span class="rp">' + esc(r.star) + '</span></div>';
+      }).join('') +
+      custom.map(function (r) {
+        return '<div class="rule-row is-custom"><span class="re">🌟</span><span class="rt">' + esc(r.text) + '</span><span class="rp is-ours">우리 규칙</span></div>';
+      }).join('') + '</div>' +
+      '<p class="rule-promise">🤝 솔직 체크 약속! 거짓으로 체크하면 엄마가 취소하고 별이 차감될 수 있어요.</p>' +
+      '<button class="btn btn-soft btn-block" style="margin-top:10px" data-act="rule-sheet">+ 규칙 / 미션 제안하기</button></div>';
+  }
+
+  /* ── 캡슐 뽑기 머신 ── */
+  function capsuleSVG(cx, cy, r, color) {
+    return '<g><circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + color + '"/>' +
+      '<path d="M' + (cx - r) + ' ' + cy + ' a' + r + ' ' + r + ' 0 0 0 ' + (r * 2) + ' 0 z" fill="#FFFFFF" opacity=".92"/>' +
+      '<circle cx="' + (cx - r * 0.35) + '" cy="' + (cy - r * 0.42) + '" r="' + (r * 0.22) + '" fill="#FFFFFF" opacity=".65"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#FFFFFF" stroke-width="1.6" opacity=".85"/></g>';
+  }
+  function gachaSVG() {
+    var caps = [
+      [86, 52, 13, '#FF8FA3'], [110, 44, 13, '#60A5FA'], [134, 54, 13, '#FBBF24'],
+      [76, 76, 13, '#6FCF7B'], [101, 72, 13, '#B79CFF'], [127, 80, 13, '#FF9EC4'],
+      [92, 98, 13, '#FBBF24'], [119, 100, 13, '#60A5FA'], [141, 94, 12, '#6FCF7B']
+    ];
+    var capHTML = caps.map(function (c) { return capsuleSVG(c[0], c[1], c[2], c[3]); }).join('');
+    return '<svg viewBox="0 0 220 204" class="gacha-svg" role="img" aria-label="캡슐 뽑기 머신">' +
+      '<ellipse cx="110" cy="197" rx="80" ry="6" fill="#D6E9FF"/>' +
+      '<circle cx="110" cy="72" r="60" fill="#F7FCFF"/>' +
+      capHTML +
+      '<path d="M68 48 a48 48 0 0 1 24 -22" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity=".95"/>' +
+      '<circle cx="110" cy="72" r="60" fill="none" stroke="#60A5FA" stroke-width="4"/>' +
+      '<rect x="44" y="120" width="132" height="66" rx="20" fill="#E0F0FF" stroke="#3B82F6" stroke-width="4"/>' +
+      '<rect x="78" y="166" width="64" height="22" rx="9" fill="#FFFFFF" stroke="#3B82F6" stroke-width="3"/>' +
+      '<circle cx="110" cy="148" r="17" fill="#FFFFFF" stroke="#3B82F6" stroke-width="4"/>' +
+      '<rect x="106" y="131" width="8" height="12" rx="4" fill="#3B82F6"/>' +
+      '<circle cx="110" cy="148" r="5" fill="#3B82F6"/>' +
+      '<path d="M64 138 l4 8 9 1 -6.5 6.3 1.5 8.8 -8 -4.2 -8 4.2 1.5 -8.8 -6.5 -6.3 9 -1z" fill="#FBBF24"/>' +
+      '<path d="M156 138 l4 8 9 1 -6.5 6.3 1.5 8.8 -8 -4.2 -8 4.2 1.5 -8.8 -6.5 -6.3 9 -1z" fill="#FBBF24"/>' +
+      '<rect x="62" y="186" width="28" height="10" rx="5" fill="#BAE0FF"/>' +
+      '<rect x="130" y="186" width="28" height="10" rx="5" fill="#BAE0FF"/>' +
+    '</svg>';
+  }
+
+  function gachaHTML() {
+    var bal = starBalance(), cost = state.cardCost, can = bal >= cost;
+    return '<div class="card gacha-card"><div class="card-head"><h2 class="card-title"><span class="emo">🎰</span>캡슐 뽑기 머신</h2>' +
+      '<span class="card-sub">뽑기 ' + (state.cards.draws || 0) + '번 · 수집 ' + collectedCount() + '/' + CARDS.length + '</span></div>' +
+      '<div class="gacha-machine" id="gachaMachine">' + gachaSVG() + '</div>' +
+      '<div class="gacha-cta">' +
+        '<span class="gacha-badge">⭐ 별 ' + cost + '개 필요</span>' +
+        '<button class="btn btn-gold btn-lg gacha-go' + (can ? '' : ' is-locked') + '" data-act="draw">뽑기!</button>' +
+      '</div>' +
+      '<p class="draw-note">' + (can ? '별 ' + bal + '개 있어요! 캡슐을 열어 보자!' : '별이 ' + (cost - bal) + '개 더 필요해요') + ' · 중복 카드는 ×2로 쌓여요</p></div>';
+  }
+
+  /* ── 미니게임 카드 ── */
+  var GAMES = [
+    { id: 'bingo', emoji: '🟦', title: '빙고 3×3', desc: '그림을 찾아 한 줄 먼저 만들기!' },
+    { id: 'omok', emoji: '⚫', title: '미니 오목 9×9', desc: '아주 쉬운 AI와 5목 한 판!' },
+    { id: 'mob', emoji: '👾', title: '몹 3마리 배틀', desc: '내 몹 3마리로 그리드 1판 클리어!' }
+  ];
+  function gameTitle(id) {
+    var g = GAMES.filter(function (x) { return x.id === id; })[0];
+    return g ? g.title : '미니게임';
+  }
+
+  function gameCardHTML() {
+    var open = gameOpen();
+    var lock = state.gameLock;
+    var cost = state.gameCost;
+    var left = hwLeftToday();
+    var lockHTML;
+    if (!open) {
+      lockHTML = '<div class="game-lock"><span class="game-lock-emoji">🔒</span><div><b>숙제를 다 해야 게임 열림!</b>' +
+        '<small>오늘 숙제 ' + left + '개 남았어요. 숙제를 먼저 끝내자!</small></div></div>';
+    } else if (lock) {
+      lockHTML = '<div class="game-open-banner"><span>🎉</span><div><b>숙제 끝! 게임 열림!</b>' +
+        '<small>별 ' + cost + '개로 1판 놀 수 있어요</small></div></div>';
+    } else {
+      lockHTML = '<div class="game-open-banner"><span>🎮</span><div><b>게임 열림!</b>' +
+        '<small>별 ' + cost + '개로 1판 놀 수 있어요</small></div></div>';
+    }
+    var items = GAMES.map(function (g) {
+      return '<button class="game-item' + (open ? '' : ' is-locked') + '" data-act="game" data-game="' + g.id + '">' +
+        '<span class="game-item-emoji">' + g.emoji + '</span>' +
+        '<span class="game-item-text"><b>' + esc(g.title) + '</b><small>' + esc(g.desc) + '</small></span>' +
+        '<span class="game-item-cost">' + (open ? ('★' + cost + ' · 1판') : '🔒') + '</span></button>';
+    }).join('');
+    return '<div class="card game-card"><div class="card-head"><h2 class="card-title"><span class="emo">🎮</span>미니게임</h2>' +
+      '<span class="card-sub">1판 · 별 ' + cost + '개' + (lock ? ' · 숙제 잠금' : '') + '</span></div>' +
+      lockHTML + '<div class="game-list">' + items + '</div>' +
+      '<p class="hint" style="margin-top:8px">1판이 끝나면 자동으로 종료돼요. 다시 하려면 별을 다시 쓰면 돼요!</p></div>';
   }
 
   function rewardShopHTML() {
     var bal = starBalance();
+    var pending = (state.rewardRequests || []).filter(function (r) { return r.status === 'pending'; }).length;
     return '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎁</span>보상 상점</h2>' +
       '<span class="card-sub">★ ' + bal + '개</span></div>' +
       (state.rewards.length ? state.rewards.map(function (r) {
@@ -1120,56 +1853,38 @@
         return '<div class="reward-row' + (ok ? '' : ' is-locked') + '">' +
           '<div><div class="reward-name">' + esc(r.title) + '</div><div class="reward-cost">★ ' + r.cost + '개 필요</div></div>' +
           '<button class="btn btn-sm ' + (ok ? 'btn-primary' : 'btn-ghost') + '" data-act="reward" data-id="' + esc(r.id) + '">' + (ok ? '받을래요' : '별 더 모아요') + '</button></div>';
-      }).join('') : '<p class="empty">보상이 없어요. 엄마 모드에서 추가해요.</p>') + '</div>';
+      }).join('') : '<p class="empty">보상이 없어요. 엄마 모드에서 추가해요.</p>') +
+      '<button class="btn btn-soft btn-block" style="margin-top:6px" data-act="req-sheet">+ 갖고 싶은 보상 요청하기</button>' +
+      (pending ? '<p class="hint" style="margin-top:8px">📨 엄마가 확인 중인 보상 요청 ' + pending + '개가 있어요!</p>' : '') +
+      '</div>';
   }
 
   function cardDexHTML() {
     var owned = collectedCount();
-    var bal = starBalance();
-    var cost = state.cardCost;
-    var can = bal >= cost;
-    return '<div class="card"><div class="dex-head"><h2 class="card-title"><span class="emo">🎴</span>내 픽셀 카드 도록</h2>' +
-      '<span class="dex-progress">수집 ' + owned + ' / ' + CARDS.length + '장</span></div>' +
-      '<div class="gauge-track"><div class="gauge-fill" style="width:' + Math.round(owned / CARDS.length * 100) + '%"></div></div>' +
+    var total = CARDS.length;
+    return '<div class="card dex-card" id="dexCard"><div class="dex-head"><h2 class="card-title"><span class="emo">🎴</span>픽셀 카드 도감 <span class="dex-total">' + total + '종</span></h2>' +
+      '<span class="dex-progress">수집 ' + owned + ' / ' + total + '장</span></div>' +
+      '<div class="gauge-track"><div class="gauge-fill" style="width:' + Math.round(owned / total * 100) + '%"></div></div>' +
       '<div class="cards-grid">' + CARDS.map(function (c) {
         var n = ownedCount(c.id);
-        return '<div class="pcard rarity-' + c.rarity + (n ? '' : ' is-locked') + '">' +
+        return '<div class="pcard rarity-' + c.rarity + (n ? '' : ' is-locked') + '" data-card="' + esc(c.id) + '">' +
           '<span class="pcard-rarity">' + RARITY[c.rarity].label + '</span>' +
           (n > 1 ? '<span class="pcard-count">×' + n + '</span>' : '') +
-          '<div class="pcard-art">' + cardArtSVG(c) + '</div>' +
+          '<div class="pcard-art' + (n ? '' : ' is-silhouette') + '">' + (n ? cardArtSVG(c) : '<span class="pcard-q">?</span>' + cardSilhouetteSVG(c)) + '</div>' +
           '<p class="pcard-name">' + esc(n ? c.name : '???') + '</p>' +
-          '<div class="pcard-tag">' + (c.type === 'mob' ? '몹' : '아이템') + '</div>' +
+          '<div class="pcard-tag">' + (n ? (c.type === 'mob' ? '몹' : '아이템') : '???') + '</div>' +
           '<div class="pcard-stats">' + esc(n ? cardStatLine(c) : '???') + '</div></div>';
       }).join('') + '</div>' +
-      '<div class="draw-area"><button class="btn btn-gold btn-lg' + (can ? '' : ' is-locked') + '" data-act="draw">' +
-        '★ ' + cost + '개로 카드 1장 뽑기</button>' +
-        '<p class="draw-note">' + (can ? '별 ' + bal + '개 있어요!' : '별이 ' + (cost - bal) + '개 더 필요해요') + ' · 중복 카드는 ×2로 쌓여요</p></div></div>';
+      '<p class="hint" style="margin-top:10px">미수집 칸은 ??? 실루엣이에요. 캡슐 뽑기로 하나씩 모아 보자!</p></div>';
   }
 
   function viewMission() {
-    return stickerBoardHTML() + missionListHTML() + rewardShopHTML() + cardDexHTML();
+    return starCardHTML() + rulesCardHTML() + gachaHTML() + gameCardHTML() + rewardShopHTML() + cardDexHTML();
   }
 
   /* ─────────────────────────────────────────────
-   * 15. 퀘스트 · 카드 뽑기 · 보상
+   * 17. 캡슐 뽑기 · 보상
    * ───────────────────────────────────────────── */
-  function toggleMission(id) {
-    var key = todayKey();
-    var log = dayLog(key, true);
-    if (log.ms[id]) {
-      delete log.ms[id];
-      state.stars.earned = Math.max(0, (state.stars.earned || 0) - 1);
-      log.stars = Math.max(0, (log.stars || 0) - 1);
-      save(); render();
-      return;
-    }
-    log.ms[id] = true;
-    addStars(1);
-    save(); render();
-    confetti(window.innerWidth / 2, window.innerHeight * 0.35, 12);
-    toast('퀘스트 완료! 별 +1 ⭐');
-  }
-
   function pickRarity() {
     var total = 0, k;
     for (k in RARITY) total += RARITY[k].weight;
@@ -1181,32 +1896,42 @@
     return 'normal';
   }
 
-  function drawCard() {
+  var gachaBusy = false;
+  function drawCardAnimated(el) {
+    if (gachaBusy) return;
     var cost = state.cardCost;
-    if (starBalance() < cost) {
-      toast('별이 ' + (cost - starBalance()) + '개 더 필요해요');
-      return;
-    }
-    state.stars.spent = (state.stars.spent || 0) + cost;
-    var pool = CARDS.filter(function (c) { return c.rarity === pickRarity(); });
-    var card = pool[Math.floor(Math.random() * pool.length)] || CARDS[0];
-    state.cards.owned[card.id] = ownedCount(card.id) + 1;
-    state.cards.draws = (state.cards.draws || 0) + 1;
-    save(); render();
-    showDrawResult(card);
-    if (card.rarity === 'epic' || card.rarity === 'legendary') {
-      confetti(window.innerWidth / 2, window.innerHeight * 0.36, 30);
-    }
+    if (starBalance() < cost) { toast('별이 ' + (cost - starBalance()) + '개 더 필요해요'); return; }
+    gachaBusy = true;
+    takeStars(cost);
+    save();
+    var machine = document.getElementById('gachaMachine');
+    if (machine) machine.classList.add('is-shaking');
+    setTimeout(function () {
+      gachaBusy = false;
+      var pool = CARDS.filter(function (c) { return c.rarity === pickRarity(); });
+      var card = pool[Math.floor(Math.random() * pool.length)] || CARDS[0];
+      state.cards.owned[card.id] = ownedCount(card.id) + 1;
+      state.cards.draws = (state.cards.draws || 0) + 1;
+      save(); render();
+      showDrawResult(card);
+      if (card.rarity === 'epic' || card.rarity === 'legendary') {
+        confetti(window.innerWidth / 2, window.innerHeight * 0.36, 30);
+      }
+    }, 720);
   }
 
   function showDrawResult(card) {
     var n = ownedCount(card.id);
-    openSheet('<div class="draw-stage"><div class="draw-card rarity-' + card.rarity + '">' +
+    var isNew = n <= 1;
+    openSheet('<div class="draw-stage">' +
+      '<div class="capsule-pop"><svg viewBox="0 0 48 48" width="54" height="54" aria-hidden="true">' + capsuleSVG(24, 24, 21, '#FF8FA3') + '</svg></div>' +
+      '<div class="draw-card rarity-' + card.rarity + '">' +
       '<div class="pcard-art">' + cardArtSVG(card) + '</div>' +
       '<p class="pcard-name" style="font-size:16px;text-align:center;margin:8px 0 2px">' + esc(card.name) + '</p>' +
       '<div class="pcard-tag" style="text-align:center">' + RARITY[card.rarity].label + ' · ' + (card.type === 'mob' ? '몹' : '아이템') + '</div>' +
       '<div class="pcard-stats" style="text-align:center">' + esc(cardStatLine(card)) + '</div></div></div>' +
       '<p class="draw-title">' + esc(card.name) + ' 획득! ' + (n > 1 ? '(×' + n + ')' : '') + '</p>' +
+      '<p class="draw-sub">' + (isNew ? '✨ 새 카드!' : '중복 카드가 ×' + n + '로 쌓였어요') + ' · 수집 ' + collectedCount() + ' / ' + CARDS.length + '장</p>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-act="close-sheet">좋아!</button></div>');
   }
 
@@ -1223,7 +1948,7 @@
   function confirmReward(id) {
     var r = (state.rewards || []).filter(function (x) { return x.id === id; })[0];
     if (!r || starBalance() < r.cost) { closeSheet(); return; }
-    state.stars.spent = (state.stars.spent || 0) + r.cost;
+    takeStars(r.cost);
     state.shopHistory.unshift({ id: uid('shop'), rewardId: r.id, title: r.title, cost: r.cost, date: todayKey(), at: new Date().toISOString() });
     if (state.shopHistory.length > 40) state.shopHistory = state.shopHistory.slice(0, 40);
     save(); render(); closeSheet();
@@ -1232,7 +1957,343 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 16. 가족 아이디어함
+   * 18. 1판 미니게임 (빙고 · 오목 · 몹 3마리 배틀)
+   * ───────────────────────────────────────────── */
+  var BINGO_EMOJIS = ['⭐', '🐢', '🐶', '🍎', '🎈', '🐟', '🌟', '🚀', '🍀'];
+  var BINGO_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  function shuffleArr(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function bingoLineCount(marked) {
+    return BINGO_LINES.filter(function (l) { return l.every(function (i) { return marked[i]; }); }).length;
+  }
+  function bingoPickTarget(g) {
+    var open = [];
+    for (var i = 0; i < 9; i++) if (!g.marked[i]) open.push(i);
+    if (!open.length) return -1;
+    return open[Math.floor(Math.random() * open.length)];
+  }
+
+  function createGame(type) {
+    var cost = state.gameCost;
+    if (type === 'bingo') {
+      var g = {
+        type: 'bingo', cost: cost, cells: shuffleArr(BINGO_EMOJIS.slice()),
+        marked: [false, false, false, false, false, false, false, false, false],
+        target: 0, lines: 0, done: false, won: false, summary: ''
+      };
+      g.target = bingoPickTarget(g);
+      return g;
+    }
+    if (type === 'omok') {
+      var board = [];
+      for (var i = 0; i < 81; i++) board.push(0);
+      return { type: 'omok', cost: cost, board: board, turn: 1, done: false, won: false, summary: '' };
+    }
+    if (type === 'mob') {
+      var ownedMobs = CARDS.filter(function (c) { return c.type === 'mob' && ownedCount(c.id) > 0; })
+        .sort(function (a, b) { return b.atk - a.atk; });
+      var pick = ownedMobs.slice(0, 3).slice();
+      var defaults = ['slime', 'fox', 'dragon'];
+      var dk = 0;
+      while (pick.length < 3 && dk < defaults.length) {
+        var d = cardById(defaults[dk++]);
+        if (!d) continue;
+        if (pick.some(function (p) { return p.id === d.id; })) continue;
+        pick.push(d);
+      }
+      var cols = [0, 2, 4];
+      var mobs = pick.map(function (c, i) {
+        return {
+          cardId: c.id, name: c.name, isDefault: ownedCount(c.id) === 0, col: cols[i],
+          hp: 24, maxHp: 24, atk: 5 + Math.round(c.atk * 0.7), alive: true
+        };
+      });
+      var enemyDefs = [
+        { name: '그림자 슬라임', emoji: '👾', hp: 8, atk: 3 },
+        { name: '배트', emoji: '🦇', hp: 10, atk: 3 },
+        { name: '꼬마 유령', emoji: '👻', hp: 12, atk: 3 }
+      ];
+      var enemies = enemyDefs.map(function (e, i) {
+        return { name: e.name, emoji: e.emoji, col: cols[i], hp: e.hp, maxHp: e.hp, atk: e.atk, alive: true };
+      });
+      return { type: 'mob', cost: cost, mobs: mobs, enemies: enemies, turn: 1, done: false, won: false, summary: '', lastMsg: '내 차례! 공격할 몹을 눌러 보세요.' };
+    }
+    return null;
+  }
+
+  function startGame(id) {
+    if (!gameOpen()) {
+      toast('숙제를 다 해야 게임이 열려요! 숙제 ' + hwLeftToday() + '개 남았어요');
+      return;
+    }
+    var cost = state.gameCost;
+    if (starBalance() < cost) { toast('별이 ' + (cost - starBalance()) + '개 더 필요해요'); return; }
+    var g = createGame(id);
+    if (!g) return;
+    takeStars(cost);
+    if (!Array.isArray(state.gameHistory)) state.gameHistory = [];
+    state.gameHistory.unshift({ id: uid('game'), game: id, title: gameTitle(id), cost: cost, date: todayKey(), at: new Date().toISOString(), result: '', summary: '' });
+    if (state.gameHistory.length > 30) state.gameHistory = state.gameHistory.slice(0, 30);
+    ui.game = g;
+    ui.view = 'game';
+    save(); render();
+    window.scrollTo({ top: 0 });
+  }
+
+  function endGame(g, won, summary) {
+    g.done = true; g.won = !!won; g.summary = summary || '';
+    if (state.gameHistory && state.gameHistory[0]) {
+      state.gameHistory[0].result = won ? 'win' : 'done';
+      state.gameHistory[0].summary = g.summary;
+    }
+    save(); render();
+    if (won) confetti(window.innerWidth / 2, window.innerHeight * 0.3, 30);
+  }
+
+  function closeGame() {
+    ui.game = null;
+    ui.view = 'mission';
+    render();
+    window.scrollTo({ top: 0 });
+  }
+
+  function viewGame() {
+    var g = ui.game;
+    if (!g) { ui.view = 'mission'; return viewMission(); }
+    if (g.done) return gameResultHTML(g);
+    if (g.type === 'bingo') return bingoHTML(g);
+    if (g.type === 'omok') return omokHTML(g);
+    if (g.type === 'mob') return mobHTML(g);
+    return '';
+  }
+
+  function gameResultHTML(g) {
+    var title = g.type === 'bingo' ? (g.won ? '빙고 성공! 🎉' : '1판 끝!')
+      : g.type === 'omok' ? (g.won ? '오목 승리! 🎉' : '1판 끝! 도전 완료')
+      : (g.won ? '몹 배틀 승리! 🎉' : '1판 끝! 도전 완료');
+    return '<div class="card game-result">' +
+      '<div class="game-result-emoji">' + (g.won ? '🏆' : '🎯') + '</div>' +
+      '<h2>' + esc(title) + '</h2>' +
+      '<p>' + esc(g.summary || '') + '</p>' +
+      '<div class="game-result-cost">⭐ 별 ' + g.cost + '개 사용 · 1판 완료</div>' +
+      '<button class="btn btn-primary btn-lg btn-block" data-act="game-close">닫기</button>' +
+      '<p class="hint center">다시 하려면 별을 다시 쓰면 돼요!</p></div>';
+  }
+
+  /* ── 빙고 3×3 ── */
+  function bingoHTML(g) {
+    var cells = g.cells.map(function (e, i) {
+      var on = g.marked[i];
+      return '<button class="bingo-cell' + (on ? ' is-marked' : '') + '" data-act="bingo-cell" data-i="' + i + '">' +
+        '<span class="bingo-emoji">' + e + '</span>' + (on ? '<span class="bingo-stamp">✓</span>' : '') + '</button>';
+    }).join('');
+    return '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">🟦</span>빙고 3×3</h2>' +
+      '<span class="card-sub">1판 · ★' + g.cost + '</span></div>' +
+      '<p class="game-tip">위에 나온 그림을 보드에서 찾아 누르면 스탬프! 한 줄이 되면 빙고!</p></div>' +
+      '<div class="card bingo-card">' +
+        '<div class="bingo-call"><span class="bc-label">찾아 보세요</span>' +
+        '<span class="bc-emoji" id="bingoCall">' + (g.target >= 0 ? g.cells[g.target] : '🎉') + '</span></div>' +
+        '<div class="bingo-grid">' + cells + '</div>' +
+        '<p class="hint center">' + g.lines + '줄 완성</p>' +
+      '</div>';
+  }
+  function bingoTap(i) {
+    var g = ui.game;
+    if (!g || g.done || g.type !== 'bingo') return;
+    if (g.marked[i]) return;
+    if (i !== g.target) {
+      toast('앗, 다른 그림이에요! 찾아 보세요 🔍');
+      return;
+    }
+    g.marked[i] = true;
+    g.lines = bingoLineCount(g.marked);
+    burstFrom(document.querySelector('[data-act="bingo-cell"][data-i="' + i + '"]'));
+    if (g.lines > 0) { endGame(g, true, '한 줄 빙고! 3×3 한 판을 클리어했어요!'); return; }
+    if (g.marked.every(Boolean)) { endGame(g, true, '9칸 모두 스탬프! 1판 완료!'); return; }
+    g.target = bingoPickTarget(g);
+    render();
+  }
+
+  /* ── 미니 오목 9×9 ── */
+  function omokHTML(g) {
+    var cells = '';
+    for (var i = 0; i < 81; i++) {
+      var v = g.board[i];
+      cells += '<button class="omok-cell" data-act="omok-cell" data-i="' + i + '" aria-label="' + (i + 1) + '번 칸">' +
+        (v ? '<span class="stone ' + (v === 1 ? 'is-black' : 'is-white') + '"></span>' : '') + '</button>';
+    }
+    var moving = g.turn === 1;
+    return '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">⚫</span>미니 오목 9×9</h2>' +
+      '<span class="card-sub">1판 · ★' + g.cost + '</span></div>' +
+      '<p class="game-tip">나(● 흑돌)가 먼저 두고 AI(○ 백돌)가 아주 쉽게 둬요. 가로·세로·대각선 5개를 먼저 만들면 승리!</p></div>' +
+      '<div class="card omok-card">' +
+        '<div class="omok-turn' + (moving ? ' is-me' : '') + '">' + (moving ? '● 내 차례! 빈 칸을 눌러 흑돌을 놓아요' : '○ AI 백돌이 두는 중…') + '</div>' +
+        '<div class="omok-board">' + cells + '</div>' +
+      '</div>';
+  }
+  var OMOK_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  function omokWin(board, idx, who) {
+    var r0 = Math.floor(idx / 9), c0 = idx % 9;
+    for (var d = 0; d < OMOK_DIRS.length; d++) {
+      var dr = OMOK_DIRS[d][0], dc = OMOK_DIRS[d][1];
+      var cnt = 1;
+      for (var s = 1; s <= 4; s++) {
+        var r = r0 + dr * s, c = c0 + dc * s;
+        if (r < 0 || r > 8 || c < 0 || c > 8 || board[r * 9 + c] !== who) break;
+        cnt++;
+      }
+      for (var s2 = 1; s2 <= 4; s2++) {
+        var r2 = r0 - dr * s2, c2 = c0 - dc * s2;
+        if (r2 < 0 || r2 > 8 || c2 < 0 || c2 > 8 || board[r2 * 9 + c2] !== who) break;
+        cnt++;
+      }
+      if (cnt >= 5) return true;
+    }
+    return false;
+  }
+  function omokFindWin(board, who) {
+    for (var i = 0; i < 81; i++) {
+      if (board[i] !== 0) continue;
+      board[i] = who;
+      var win = omokWin(board, i, who);
+      board[i] = 0;
+      if (win) return i;
+    }
+    return -1;
+  }
+  function omokAiPick(board) {
+    var block = omokFindWin(board, 1);
+    if (block >= 0) return block;
+    var cands = [];
+    for (var i = 0; i < 81; i++) {
+      if (board[i] !== 0) continue;
+      var r = Math.floor(i / 9), c = i % 9, near = false;
+      for (var dr = -1; dr <= 1 && !near; dr++) {
+        for (var dc = -1; dc <= 1; dc++) {
+          var rr = r + dr, cc = c + dc;
+          if (rr < 0 || rr > 8 || cc < 0 || cc > 8) continue;
+          if (board[rr * 9 + cc] !== 0) { near = true; break; }
+        }
+      }
+      if (near) cands.push(i);
+    }
+    if (!cands.length) return 40;
+    return cands[Math.floor(Math.random() * cands.length)];
+  }
+  function omokTap(i) {
+    var g = ui.game;
+    if (!g || g.done || g.type !== 'omok' || g.turn !== 1 || g.board[i] !== 0) return;
+    g.board[i] = 1;
+    if (omokWin(g.board, i, 1)) { endGame(g, true, '5목 완성! 오목 승리!'); return; }
+    if (g.board.every(function (v) { return v !== 0; })) { endGame(g, false, '판이 가득 찼어요! 1판 완료'); return; }
+    g.turn = 2;
+    render();
+    var gameRef = g;
+    setTimeout(function () {
+      if (ui.game !== gameRef || gameRef.done || gameRef.turn !== 2) return;
+      var aiWin = omokFindWin(gameRef.board, 2);
+      var move = aiWin >= 0 ? aiWin : omokAiPick(gameRef.board);
+      gameRef.board[move] = 2;
+      if (omokWin(gameRef.board, move, 2)) { endGame(gameRef, false, 'AI가 5목을 만들었어요! 1판 완료 · 다시 도전!'); return; }
+      if (gameRef.board.every(function (v) { return v !== 0; })) { endGame(gameRef, false, '판이 가득 찼어요! 1판 완료'); return; }
+      gameRef.turn = 1;
+      render();
+    }, 420);
+  }
+
+  /* ── 몹 3마리 그리드 배틀 ── */
+  function mobHTML(g) {
+    var tiles = '';
+    for (var r = 0; r < 5; r++) {
+      for (var c = 0; c < 5; c++) {
+        var cls = 'mob-tile' + (((r + c) % 2) ? ' alt' : '') + (r === 4 ? ' is-ground' : '');
+        var inside = '';
+        if (r === 0) {
+          var en = null;
+          for (var e = 0; e < g.enemies.length; e++) if (g.enemies[e].col === c) en = g.enemies[e];
+          if (en && en.alive) {
+            inside = '<div class="mob-unit mob-enemy"><span class="mob-emoji">' + en.emoji + '</span>' +
+              '<span class="mob-hpbar"><i style="width:' + Math.max(0, Math.round(en.hp / en.maxHp * 100)) + '%"></i></span>' +
+              '<small>' + Math.max(0, en.hp) + '</small></div>';
+          }
+        }
+        if (r === 4) {
+          var mi = -1;
+          for (var m = 0; m < g.mobs.length; m++) if (g.mobs[m].col === c) mi = m;
+          if (mi >= 0) {
+            var mob = g.mobs[mi];
+            var card = cardById(mob.cardId);
+            if (mob.alive) {
+              inside = '<button class="mob-unit mob-me" data-act="mob-hit" data-i="' + mi + '">' +
+                '<span class="mob-art">' + (card ? cardArtSVG(card) : '') + '</span>' +
+                '<span class="mob-hpbar"><i style="width:' + Math.max(0, Math.round(mob.hp / mob.maxHp * 100)) + '%"></i></span>' +
+                '<small>' + Math.max(0, mob.hp) + '</small></button>';
+            } else {
+              inside = '<div class="mob-unit mob-me is-down"><span class="mob-down">💤</span></div>';
+            }
+          }
+        }
+        tiles += '<div class="' + cls + '">' + inside + '</div>';
+      }
+    }
+    var team = g.mobs.map(function (m) {
+      return '<span class="mob-chip' + (m.alive ? '' : ' is-down') + '">' + esc(m.name) + ' <b>ATK ' + m.atk + '</b>' + (m.isDefault ? ' <i>기본</i>' : '') + '</span>';
+    }).join('');
+    return '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">👾</span>몹 3마리 그리드 배틀</h2>' +
+      '<span class="card-sub">1판 · ★' + g.cost + '</span></div>' +
+      '<p class="game-tip">아래 내 몹 3마리를 눌러 공격! 같은 줄의 적을 모두 물리치면 1판 클리어!</p></div>' +
+      '<div class="card mob-card">' +
+        '<div class="mob-turn' + (g.turn === 1 ? ' is-me' : '') + '">' + esc(g.lastMsg || '') + '</div>' +
+        '<div class="mob-grid">' + tiles + '</div>' +
+        '<div class="mob-team">' + team + '</div>' +
+      '</div>';
+  }
+  function mobTap(i) {
+    var g = ui.game;
+    if (!g || g.done || g.type !== 'mob' || g.turn !== 1) return;
+    var m = g.mobs[i];
+    if (!m || !m.alive) { toast('이미 쓰러진 몹이에요'); return; }
+    var t = null;
+    for (var k = 0; k < g.enemies.length; k++) if (g.enemies[k].alive && g.enemies[k].col === m.col) { t = g.enemies[k]; break; }
+    if (!t) t = g.enemies.filter(function (e) { return e.alive; }).sort(function (a, b) { return a.hp - b.hp; })[0];
+    if (!t) return;
+    t.hp -= m.atk;
+    g.lastMsg = m.name + ' 공격! ' + t.name + '에게 ' + m.atk + ' 피해!';
+    if (t.hp <= 0) { t.hp = 0; t.alive = false; g.lastMsg += ' 쓰러뜨렸어요! ✨'; }
+    if (!g.enemies.some(function (e) { return e.alive; })) { endGame(g, true, '적 3마리를 모두 물리쳤어요! 1판 클리어!'); return; }
+    g.turn = 2;
+    render();
+    var gameRef = g;
+    setTimeout(function () {
+      if (ui.game !== gameRef || gameRef.done) return;
+      var lines = [];
+      gameRef.enemies.forEach(function (e) {
+        if (!e.alive) return;
+        var m2 = null;
+        for (var k2 = 0; k2 < gameRef.mobs.length; k2++) if (gameRef.mobs[k2].alive && gameRef.mobs[k2].col === e.col) { m2 = gameRef.mobs[k2]; break; }
+        if (!m2) m2 = gameRef.mobs.filter(function (x) { return x.alive; }).sort(function (a, b) { return a.hp - b.hp; })[0];
+        if (!m2) return;
+        m2.hp -= e.atk;
+        if (m2.hp <= 0) { m2.hp = 0; m2.alive = false; lines.push(e.name + '가 ' + m2.name + '을(를) 쓰러뜨렸어요…'); }
+        else lines.push(e.name + ' 반격! ' + m2.name + '에게 ' + e.atk + ' 피해');
+      });
+      if (!gameRef.mobs.some(function (x) { return x.alive; })) {
+        endGame(gameRef, false, '내 몹 3마리가 모두 지쳤어요! 다음에 다시 도전!');
+        return;
+      }
+      gameRef.lastMsg = (lines.join(' · ') || '적이 반격했어요!') + ' → 내 차례!';
+      gameRef.turn = 1;
+      render();
+    }, 520);
+  }
+
+  /* ─────────────────────────────────────────────
+   * 19. 가족 아이디어함
    * ───────────────────────────────────────────── */
   var ideaAuthor = '지훈';
   var IDEA_STATUS = [
@@ -1302,7 +2363,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 17. 엄마 모드 (PIN)
+   * 20. 엄마 모드 (PIN)
    * ───────────────────────────────────────────── */
   var pinBuffer = '';
 
@@ -1366,23 +2427,66 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 18. 엄마 모드 화면
+   * 21. 엄마 모드 화면
    * ───────────────────────────────────────────── */
+  function fmtWhen(iso) {
+    if (!iso) return '';
+    var s = String(iso);
+    return s.slice(5, 10).replace('-', '/') + ' ' + s.slice(11, 16);
+  }
+
   function memosCardHTML() {
     var all = state.memos || [];
     var open = all.filter(function (m) { return m.status !== 'done'; });
     var done = all.filter(function (m) { return m.status === 'done'; }).slice(0, 5);
     if (!all.length) return '';
-    return '<div class="memo-card"><h3><span>✏️ 지훈이 메모</span><span class="badge badge-rest">미확인 ' + open.length + '건</span></h3>' +
+    return '<div class="alert-card memo-card"><h3><span>✏️ 지훈이 메모</span><span class="badge badge-rest">미확인 ' + open.length + '건</span></h3>' +
       (open.length ? open.map(function (m) {
         return '<div class="memo-item"><div class="txt">' + esc(m.text) +
-          '<small>' + esc((m.createdAt || '').slice(5, 16).replace('T', ' ')) + '</small></div>' +
-          '<button class="btn btn-sm btn-primary" data-act="memo-done" data-id="' + esc(m.id) + '">확인했어요</button></div>';
+          '<small>' + esc(fmtWhen(m.createdAt)) + '</small></div>' +
+          '<div class="alert-actions"><button class="btn btn-sm btn-primary" data-act="memo-done" data-id="' + esc(m.id) + '">확인했어요</button>' +
+          '<button class="btn btn-sm btn-ghost" data-act="memo-del" data-id="' + esc(m.id) + '">삭제</button></div></div>';
       }).join('') : '<p class="hint">새 메모가 없어요.</p>') +
       (done.length ? '<div style="margin-top:6px">' + done.map(function (m) {
         return '<div class="memo-item" style="opacity:.6"><div class="txt" style="text-decoration:line-through">' + esc(m.text) + '</div>' +
           '<button class="btn btn-sm btn-ghost" data-act="memo-del" data-id="' + esc(m.id) + '">지우기</button></div>';
       }).join('') + '</div>' : '') + '</div>';
+  }
+
+  function rewardRequestsCardHTML() {
+    var list = state.rewardRequests || [];
+    if (!list.length) return '';
+    var pending = list.filter(function (r) { return r.status === 'pending'; });
+    var done = list.filter(function (r) { return r.status !== 'pending'; }).slice(0, 3);
+    return '<div class="alert-card req-card"><h3><span>🎁 보상 요청</span><span class="badge badge-rest">요청됨 ' + pending.length + '건</span></h3>' +
+      (pending.length ? pending.map(function (r) {
+        return '<div class="memo-item"><div class="txt">' + esc(r.title) + ' <b class="req-star">★ ' + r.cost + '개</b>' +
+          '<small>지훈 · ' + esc(fmtWhen(r.createdAt)) + '</small></div>' +
+          '<div class="alert-actions"><button class="btn btn-sm btn-primary" data-act="req-approve" data-id="' + esc(r.id) + '">승인</button>' +
+          '<button class="btn btn-sm btn-ghost" data-act="req-reject" data-id="' + esc(r.id) + '">거절</button></div></div>';
+      }).join('') : '<p class="hint">새 보상 요청이 없어요.</p>') +
+      (done.length ? done.map(function (r) {
+        return '<div class="memo-item" style="opacity:.7"><div class="txt">' + esc(r.title) + ' <small>' + (r.status === 'approved' ? '승인됨 · 상점에 추가' : '거절됨') + '</small></div>' +
+          '<button class="btn btn-sm btn-ghost" data-act="req-del" data-id="' + esc(r.id) + '">지우기</button></div>';
+      }).join('') : '') + '</div>';
+  }
+
+  function ruleSuggestionsCardHTML() {
+    var list = state.ruleSuggestions || [];
+    if (!list.length) return '';
+    var pending = list.filter(function (r) { return r.status === 'pending'; });
+    var done = list.filter(function (r) { return r.status !== 'pending'; }).slice(0, 3);
+    return '<div class="alert-card rule-req-card"><h3><span>💡 규칙 / 미션 제안</span><span class="badge badge-rest">제안됨 ' + pending.length + '건</span></h3>' +
+      (pending.length ? pending.map(function (r) {
+        return '<div class="memo-item"><div class="txt">' + esc(r.text) + ' <span class="badge badge-soft">' + (r.kind === 'rule' ? '규칙' : '할일') + '</span>' +
+          '<small>지훈 · ' + esc(fmtWhen(r.createdAt)) + '</small></div>' +
+          '<div class="alert-actions"><button class="btn btn-sm btn-primary" data-act="rule-approve" data-id="' + esc(r.id) + '">추가</button>' +
+          '<button class="btn btn-sm btn-ghost" data-act="rule-reject" data-id="' + esc(r.id) + '">거절</button></div></div>';
+      }).join('') : '<p class="hint">새 제안이 없어요.</p>') +
+      (done.length ? done.map(function (r) {
+        return '<div class="memo-item" style="opacity:.7"><div class="txt">' + esc(r.text) + ' <small>' + (r.status === 'added' ? '추가됨' : '거절됨') + '</small></div>' +
+          '<button class="btn btn-sm btn-ghost" data-act="rule-del" data-id="' + esc(r.id) + '">지우기</button></div>';
+      }).join('') : '') + '</div>';
   }
 
   function dayChipsHTML(kind, item) {
@@ -1402,6 +2506,16 @@
         '<button class="btn btn-sm btn-danger" data-act="del" data-kind="' + kind + '" data-id="' + esc(it.id) + '">삭제</button></div>' +
         (opts.once ? '<div class="sub"><span class="tiny-label">' + esc(it.date || '') + ' · 지훈이가 적은 숙제</span></div>' : dayChipsHTML(kind, it)) +
         '</div>';
+    }).join('');
+  }
+
+  function choreRowsHTML() {
+    return (state.chores || []).map(function (c) {
+      return '<div class="row-edit"><div class="top">' +
+        '<input class="input" value="' + esc(c.title) + '" data-edit="chore" data-id="' + esc(c.id) + '" data-field="title" aria-label="집안일 이름">' +
+        '<input class="input" type="number" min="1" max="5" value="' + c.stars + '" data-edit="chore" data-id="' + esc(c.id) + '" data-field="stars" aria-label="별 개수" style="width:66px;flex:0 0 66px">' +
+        '<button class="btn btn-sm btn-danger" data-act="del" data-kind="chore" data-id="' + esc(c.id) + '">삭제</button></div>' +
+        '<div class="sub"><span class="tiny-label">⭐ 받는 별 (1~5)</span></div></div>';
     }).join('');
   }
 
@@ -1465,16 +2579,22 @@
       '<p class="hint">여기서 추가한 숙제는 매일(월~일 전부) 반복돼요. 요일을 꺼서 조정하세요.</p></div>' +
       '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">✏️</span>지훈이가 적은 숙제</h2></div>' +
       (kidHw.length ? hwRowsHTML('hw', kidHw, { once: true }) : '<p class="empty">아직 없어요.</p>') + '</div>' +
-      '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">⭐</span>오늘의 퀘스트 관리</h2></div>' +
+      '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">✅</span>할일 관리</h2>' +
+      '<span class="card-sub">숙제 & 할일 탭의 할일</span></div>' +
       hwRowsHTML('ms', state.missions) +
-      '<div class="field"><label>새 퀘스트 추가</label><div style="display:flex;gap:8px"><input class="input" id="newMs" placeholder="예: 신발 정리하기" maxlength="40"><button class="btn btn-primary btn-sm" data-act="add-ms">추가</button></div></div></div>';
+      '<div class="field"><label>새 할일 추가</label><div style="display:flex;gap:8px"><input class="input" id="newMs" placeholder="예: 신발 정리하기" maxlength="40"><button class="btn btn-primary btn-sm" data-act="add-ms">추가</button></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🧹</span>집안일 돕기 관리</h2></div>' +
+      choreRowsHTML() +
+      '<div class="field"><label>새 집안일 추가</label><div style="display:flex;gap:8px"><input class="input" id="newChore" placeholder="예: 화분 물 주기" maxlength="30">' +
+      '<input class="input" type="number" id="newChoreStars" min="1" max="5" value="1" style="width:66px;flex:0 0 66px;min-width:0">' +
+      '<button class="btn btn-primary btn-sm" data-act="add-chore">추가</button></div></div></div>';
   }
 
   function momPlanTab() {
     var reopen = state.calendar.reopen ? kurz(state.calendar.reopen) : '';
     return '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">📅</span>주간 일정</h2></div>' +
       scheduleRowsHTML() +
-      '<p class="hint">시작 시간과 요일만 고치면 오늘 일정·주간 시간표에 바로 반영돼요. 수영은 휴원 기간으로 등록되어 있어요.</p></div>' +
+      '<p class="hint">시작 시간과 요일만 고치면 오늘 일정·주간 시간표에 바로 반영돼요.</p></div>' +
       '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎒</span>준비물</h2></div>' +
       prepRowsHTML() +
       '<div style="display:flex;gap:8px;margin-top:6px"><input class="input" id="newPrep" placeholder="예: 수학 익힘책">' +
@@ -1493,6 +2613,7 @@
   }
 
   function momShopTab() {
+    var lock = state.gameLock;
     return '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎁</span>보상 상점 관리</h2>' +
       '<span class="card-sub">현재 ★ ' + starBalance() + '개</span></div>' +
       (state.rewards || []).map(function (r) {
@@ -1502,11 +2623,14 @@
           '<button class="btn btn-sm btn-danger" data-act="del" data-kind="reward" data-id="' + esc(r.id) + '">삭제</button></div></div>';
       }).join('') +
       '<div style="display:flex;gap:8px"><input class="input" id="newReward" placeholder="새 보상 이름"><input class="input" type="number" id="newRewardCost" value="10" min="1" style="width:86px;flex:0 0 86px"><button class="btn btn-primary btn-sm" data-act="add-reward">추가</button></div></div>' +
-      '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎴</span>별 · 카드 설정</h2></div>' +
-      '<div class="field"><label>카드 1장 뽑기 비용(별)</label><input class="input" type="number" min="1" max="99" value="' + state.cardCost + '" data-edit="settings" data-field="cardCost"></div>' +
-      '<div class="field"><label>칭찬스티커 판 칸수</label><select class="input" data-edit="settings" data-field="boardSize">' +
-        '<option value="10"' + (state.boardSize === 10 ? ' selected' : '') + '>10칸</option>' +
-        '<option value="20"' + (state.boardSize === 20 ? ' selected' : '') + '>20칸</option></select></div>' +
+      '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎮</span>미니게임 설정</h2></div>' +
+      '<div class="row-edit"><div class="top"><div style="flex:1;min-width:0"><div class="reward-name" style="font-size:15px">숙제 완료 잠금</div>' +
+      '<div class="reward-cost">' + (lock ? '켜짐 · 숙제를 다 해야 게임 열림' : '꺼짐 · 언제나 게임 열림') + '</div></div>' +
+      '<button class="btn btn-sm ' + (lock ? 'btn-primary' : 'btn-ghost') + '" data-act="toggle-gamelock">' + (lock ? '잠금 ON' : '잠금 OFF') + '</button></div></div>' +
+      '<div class="field" style="margin-top:8px"><label>미니게임 1판 비용(별)</label><input class="input" type="number" min="1" max="99" value="' + state.gameCost + '" data-edit="settings" data-field="gameCost"></div>' +
+      '<p class="hint">1판이 끝나면 자동 종료되고, 다시 하려면 별을 다시 씁니다.</p></div>' +
+      '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎰</span>캡슐 · 보안 설정</h2></div>' +
+      '<div class="field"><label>캡슐 1개 뽑기 비용(별)</label><input class="input" type="number" min="1" max="99" value="' + state.cardCost + '" data-edit="settings" data-field="cardCost"></div>' +
       '<div class="field"><label>엄마 모드 PIN 변경 (숫자 4자리)</label><div style="display:flex;gap:8px">' +
         '<input class="input" id="pinNew" inputmode="numeric" maxlength="4" placeholder="새 PIN">' +
         '<input class="input" id="pinNew2" inputmode="numeric" maxlength="4" placeholder="한 번 더">' +
@@ -1515,7 +2639,11 @@
       '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🧾</span>받은 보상 기록</h2></div>' +
       ((state.shopHistory || []).length ? state.shopHistory.map(function (h) {
         return '<div class="special-row"><div class="d">' + esc(kurz(h.date)) + '</div><div class="t">' + esc(h.title) + '</div><div><span class="badge badge-soft">★ ' + h.cost + '</span></div></div>';
-      }).join('') : '<p class="empty">아직 받은 보상이 없어요.</p>') + '</div>';
+      }).join('') : '<p class="empty">아직 받은 보상이 없어요.</p>') + '</div>' +
+      '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🎮</span>미니게임 기록</h2></div>' +
+      ((state.gameHistory || []).length ? state.gameHistory.slice(0, 10).map(function (h) {
+        return '<div class="special-row"><div class="d">' + esc(kurz(h.date)) + '</div><div class="t">' + esc(h.title) + '</div><div><span class="badge badge-soft">' + (h.result === 'win' ? '승리' : h.result === 'done' ? '완료' : '') + ' ★' + h.cost + '</span></div></div>';
+      }).join('') : '<p class="empty">아직 플레이 기록이 없어요.</p>') + '</div>';
   }
 
   function syncCardHTML() {
@@ -1575,6 +2703,66 @@
       }).join('') : '<p class="empty">아직 아이디어가 없어요.</p>') + '</div>';
   }
 
+  /* ── 오늘 기록 · 별 조정 (엄마용: 체크 취소 회수 / 별 직접 차감) ── */
+  function todayFixCardHTML() {
+    var key = todayKey();
+    var log = state.logs[key];
+    var rows = [];
+    if (log) {
+      homeworkToday(key).forEach(function (h) {
+        if (log.hw && log.hw[h.id]) rows.push({ kind: 'hw', id: h.id, tag: '숙제', title: h.title, star: 1 });
+      });
+      missionsToday(key).forEach(function (m) {
+        if (log.ms && log.ms[m.id]) rows.push({ kind: 'ms', id: m.id, tag: '할일', title: m.title, star: 1 });
+      });
+      (state.chores || []).forEach(function (c) {
+        if (log.chores && log.chores[c.id]) rows.push({ kind: 'chore', id: c.id, tag: '집안일', title: c.title, star: Math.max(1, parseInt(c.stars, 10) || 1) });
+      });
+    }
+    return '<div class="card today-fix-card"><div class="card-head"><h2 class="card-title"><span class="emo">🛠️</span>오늘 기록 · 별 조정</h2>' +
+      '<span class="card-sub">엄마용 · 솔직 체크</span></div>' +
+      '<div class="penalty-row"><span class="penalty-label">별 직접 차감</span>' +
+        '<button class="btn btn-sm btn-danger" data-act="penalty" data-n="1">−1⭐</button>' +
+        '<button class="btn btn-sm btn-danger" data-act="penalty" data-n="2">−2⭐</button>' +
+        '<button class="btn btn-sm btn-danger" data-act="penalty" data-n="3">−3⭐</button>' +
+      '</div>' +
+      (rows.length ? '<div class="fix-list">' + rows.map(function (r) {
+        return '<div class="fix-row"><span class="fix-tag">' + r.tag + '</span><span class="t">' + esc(r.title) + '</span>' +
+          '<span class="fix-star">+' + r.star + '⭐</span>' +
+          '<button class="btn btn-sm btn-undo" data-act="mom-undo" data-kind="' + r.kind + '" data-id="' + esc(r.id) + '">취소·회수</button></div>';
+      }).join('') + '</div>'
+        : '<p class="hint">오늘 완료한 숙제·할일·집안일이 없어요.</p>') +
+      '<p class="hint" style="margin-top:8px">체크를 취소하면 받은 별도 함께 회수돼요. (하루 올클리어 보너스는 유지)</p></div>';
+  }
+
+  function momUndoToday(kind, id) {
+    var key = todayKey();
+    var log = state.logs[key];
+    if (!log) { toast('오늘 기록이 없어요'); return; }
+    var n = 0;
+    if (kind === 'hw' && log.hw && log.hw[id]) { delete log.hw[id]; n = 1; }
+    else if (kind === 'ms' && log.ms && log.ms[id]) { delete log.ms[id]; n = 1; }
+    else if (kind === 'chore' && log.chores && log.chores[id]) {
+      var c = findItem('chore', id);
+      delete log.chores[id];
+      n = c ? Math.max(1, parseInt(c.stars, 10) || 1) : 1;
+    }
+    if (!n) { toast('이미 취소되어 있어요'); return; }
+    unearn(n);
+    save(); render();
+    toast('체크를 취소하고 별 ' + n + '개를 회수했어요');
+  }
+
+  function applyPenalty(n) {
+    n = Math.max(1, Math.min(9, parseInt(n, 10) || 1));
+    if ((state.stars.earned || 0) <= 0) { toast('차감할 별이 없어요'); return; }
+    unearn(n);
+    var log = dayLog(todayKey(), true);
+    log.penalty = (log.penalty || 0) + n;
+    save(); render();
+    toast('별 ' + n + '개를 차감했어요 · 남은 별 ' + starBalance() + '개');
+  }
+
   function viewMom() {
     var tabs = [
       { id: 'hw', label: '숙제' },
@@ -1586,7 +2774,8 @@
     return '<div class="mom">' +
       '<div class="mom-banner"><b>🔓 엄마 모드</b>' +
       '<button class="btn btn-sm btn-ghost" data-act="lock-mom">잠그기</button></div>' +
-      memosCardHTML() +
+      memosCardHTML() + rewardRequestsCardHTML() + ruleSuggestionsCardHTML() +
+      todayFixCardHTML() +
       '<div class="mom-tabs">' + tabs.map(function (t) {
         return '<button class="mom-tab' + (ui.momTab === t.id ? ' is-active' : '') + '" data-act="mom-tab" data-tab="' + t.id + '">' + esc(t.label) + '</button>';
       }).join('') + '</div>' +
@@ -1596,11 +2785,12 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 19. 엄마 편집 동작
+   * 22. 엄마 편집 동작
    * ───────────────────────────────────────────── */
   function findItem(kind, id) {
-    var arr = kind === 'hw' ? state.homeworks : kind === 'ms' ? state.missions : kind === 'schedule' ? state.schedule :
-      kind === 'prep' ? state.preps : kind === 'reward' ? state.rewards : kind === 'special' ? state.specials : null;
+    var arr = kind === 'hw' ? state.homeworks : kind === 'ms' ? state.missions : kind === 'chore' ? state.chores :
+      kind === 'schedule' ? state.schedule : kind === 'prep' ? state.preps : kind === 'reward' ? state.rewards :
+      kind === 'special' ? state.specials : null;
     if (!arr) return null;
     for (var i = 0; i < arr.length; i++) if (String(arr[i].id) === String(id)) return arr[i];
     return null;
@@ -1609,7 +2799,7 @@
   function applyEdit(kind, id, field, value) {
     if (kind === 'settings') {
       if (field === 'cardCost') state.cardCost = Math.max(1, Math.min(99, parseInt(value, 10) || 3));
-      if (field === 'boardSize') state.boardSize = (String(value) === '20' ? 20 : 10);
+      if (field === 'gameCost') state.gameCost = Math.max(1, Math.min(99, parseInt(value, 10) || 2));
       save(); render(); return;
     }
     if (kind === 'holiday') {
@@ -1622,6 +2812,7 @@
     var item = findItem(kind, id);
     if (!item) return;
     if (field === 'cost') item.cost = Math.max(1, parseInt(value, 10) || 1);
+    else if (field === 'stars') item.stars = Math.max(1, Math.min(5, parseInt(value, 10) || 1));
     else item[field] = value;
     save(); render();
   }
@@ -1637,8 +2828,8 @@
     save(); render();
   }
 
-  function deleteItem(kind, id, ev) {
-    var map = { hw: 'homeworks', ms: 'missions', schedule: 'schedule', prep: 'preps', reward: 'rewards', special: 'specials' };
+  function deleteItem(kind, id) {
+    var map = { hw: 'homeworks', ms: 'missions', chore: 'chores', schedule: 'schedule', prep: 'preps', reward: 'rewards', special: 'specials' };
     var arrName = map[kind];
     if (!arrName) return;
     if (!window.confirm('정말 지울까요?')) return;
@@ -1648,12 +2839,17 @@
   }
 
   function addItem(kind) {
-    var inputId = kind === 'hw' ? 'newHw' : kind === 'ms' ? 'newMs' : kind === 'reward' ? 'newReward' : kind === 'prep' ? 'newPrep' : '';
+    var inputId = kind === 'hw' ? 'newHw' : kind === 'ms' ? 'newMs' : kind === 'reward' ? 'newReward' : kind === 'prep' ? 'newPrep' : kind === 'chore' ? 'newChore' : '';
     var input = inputId ? document.getElementById(inputId) : null;
     var title = input ? input.value.trim() : '';
     if (!title) { toast('이름을 적어 주세요'); if (input) input.focus(); return; }
     if (kind === 'hw') state.homeworks.push({ id: uid('hw'), title: title, days: ALL_DAYS.slice(), once: false, date: '' });
     if (kind === 'ms') state.missions.push({ id: uid('ms'), title: title, days: ALL_DAYS.slice(), once: false, date: '' });
+    if (kind === 'chore') {
+      var sIn = document.getElementById('newChoreStars');
+      var st = Math.max(1, Math.min(5, parseInt(sIn ? sIn.value : '1', 10) || 1));
+      state.chores.push({ id: uid('ch'), title: title, stars: st });
+    }
     if (kind === 'reward') {
       var costInput = document.getElementById('newRewardCost');
       var cost = Math.max(1, parseInt(costInput ? costInput.value : '10', 10) || 10);
@@ -1701,8 +2897,56 @@
     if (done) toast('확인 처리했어요');
   }
 
+  function approveRewardRequest(id) {
+    var r = (state.rewardRequests || []).filter(function (x) { return x.id === id; })[0];
+    if (!r || r.status !== 'pending') return;
+    state.rewards.push({ id: uid('rw'), title: r.title, cost: Math.max(1, parseInt(r.cost, 10) || 10) });
+    r.status = 'approved';
+    save(); render();
+    toast('보상을 상점에 추가했어요 🎁');
+  }
+  function rejectRewardRequest(id) {
+    var r = (state.rewardRequests || []).filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    r.status = 'rejected';
+    save(); render();
+    toast('보상 요청을 거절했어요');
+  }
+  function deleteRewardRequest(id) {
+    state.rewardRequests = (state.rewardRequests || []).filter(function (x) { return x.id !== id; });
+    save(); render();
+  }
+  function approveRuleSuggestion(id) {
+    var r = (state.ruleSuggestions || []).filter(function (x) { return x.id === id; })[0];
+    if (!r || r.status !== 'pending') return;
+    if (r.kind === 'rule') {
+      state.rules.push({ id: uid('rule'), text: r.text });
+    } else {
+      state.missions.push({ id: uid('ms'), title: r.text, days: ALL_DAYS.slice(), once: false, date: '' });
+    }
+    r.status = 'added';
+    save(); render();
+    toast(r.kind === 'rule' ? '우리 규칙에 추가했어요 🌟' : '할일에 추가했어요 ✅');
+  }
+  function rejectRuleSuggestion(id) {
+    var r = (state.ruleSuggestions || []).filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    r.status = 'rejected';
+    save(); render();
+    toast('제안을 거절했어요');
+  }
+  function deleteRuleSuggestion(id) {
+    state.ruleSuggestions = (state.ruleSuggestions || []).filter(function (x) { return x.id !== id; });
+    save(); render();
+  }
+  function toggleGameLock() {
+    state.gameLock = !state.gameLock;
+    save(); render();
+    toast(state.gameLock ? '숙제 완료 잠금을 켰어요 🔒' : '숙제 완료 잠금을 껐어요 🔓');
+  }
+
   /* ─────────────────────────────────────────────
-   * 20. 백업 · 복원 · 초기화
+   * 23. 백업 · 복원 · 초기화
    * ───────────────────────────────────────────── */
   function backupJSON() {
     try {
@@ -1731,7 +2975,7 @@
     try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
     if (!parsed || typeof parsed !== 'object') { toast('JSON을 읽지 못했어요'); return false; }
     var keepDevice = state.meta ? state.meta.deviceId : '';
-    state = mergeState(makeDefaults(), parsed);
+    state = migrate(mergeState(makeDefaults(), parsed));
     sanitize();
     state.meta = state.meta || {};
     if (!state.meta.deviceId) state.meta.deviceId = keepDevice;
@@ -1756,7 +3000,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 21. 동기화 상태 표시
+   * 24. 동기화 상태 표시
    * ───────────────────────────────────────────── */
   function updateSyncBadge() {
     var el = document.querySelector('[data-sync-state]');
@@ -1774,7 +3018,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 22. 이벤트 · 시작
+   * 25. 이벤트 · 시작
    * ───────────────────────────────────────────── */
   function onClick(e) {
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
@@ -1788,15 +3032,21 @@
       case 'tab':
         ui.view = el.getAttribute('data-tab');
         ui.doneOpen = false;
+        ui.msDoneOpen = false;
+        ui.game = null;
+        if (ui.view === 'calendar') ui.calMonth = calMonthInit();
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
         break;
       case 'close-sheet': closeSheet(); break;
       case 'hw':
       case 'hw-undo': toggleHomework(id, el); break;
-      case 'prep': togglePrep(id); break;
-      case 'ms': toggleMission(id); break;
+      case 'ms':
+      case 'ms-undo': toggleMission(id, el); break;
+      case 'chore': toggleChore(id, el); break;
+      case 'prep': togglePrep(id, el); break;
       case 'toggle-done': ui.doneOpen = !ui.doneOpen; render(); break;
+      case 'toggle-ms-done': ui.msDoneOpen = !ui.msDoneOpen; render(); break;
       case 'hw-sheet': openHomeworkSheet(); break;
       case 'hw-chip':
         input = document.getElementById('hwTitle');
@@ -1824,6 +3074,44 @@
         if (input) input.value = el.getAttribute('data-text') || '';
         break;
       case 'cheer-add': addCheer(); break;
+      case 'req-sheet': openRewardRequestSheet(); break;
+      case 'req-chip':
+        input = document.getElementById('reqTitle');
+        if (input) input.value = el.getAttribute('data-title') || '';
+        input = document.getElementById('reqCost');
+        if (input) input.value = el.getAttribute('data-cost') || '10';
+        break;
+      case 'req-add': addRewardRequest(); break;
+      case 'req-approve': approveRewardRequest(id); break;
+      case 'req-reject': rejectRewardRequest(id); break;
+      case 'req-del': deleteRewardRequest(id); break;
+      case 'rule-sheet': openRuleSheet(); break;
+      case 'rule-kind':
+        ruleKind = el.getAttribute('data-kind') === 'rule' ? 'rule' : 'mission';
+        Array.prototype.forEach.call(document.querySelectorAll('[data-act="rule-kind"]'), function (b) {
+          b.classList.toggle('is-on', b.getAttribute('data-kind') === ruleKind);
+        });
+        break;
+      case 'rule-chip':
+        input = document.getElementById('ruleText');
+        if (input) input.value = el.getAttribute('data-text') || '';
+        break;
+      case 'rule-add': addRuleSuggestion(); break;
+      case 'rule-approve': approveRuleSuggestion(id); break;
+      case 'rule-reject': rejectRuleSuggestion(id); break;
+      case 'rule-del': deleteRuleSuggestion(id); break;
+      case 'toggle-gamelock': toggleGameLock(); break;
+      case 'penalty': applyPenalty(el.getAttribute('data-n')); break;
+      case 'mom-undo': momUndoToday(kind, id); break;
+      case 'cal-open': ui.view = 'calendar'; ui.calMonth = calMonthInit(); render(); window.scrollTo({ top: 0 }); break;
+      case 'cal-prev': ui.calMonth = shiftMonth(ui.calMonth, -1); render(); break;
+      case 'cal-next': ui.calMonth = shiftMonth(ui.calMonth, 1); render(); break;
+      case 'cal-today': ui.calMonth = calMonthInit(); render(); break;
+      case 'game': startGame(el.getAttribute('data-game')); break;
+      case 'game-close': closeGame(); break;
+      case 'bingo-cell': bingoTap(parseInt(el.getAttribute('data-i'), 10)); break;
+      case 'omok-cell': omokTap(parseInt(el.getAttribute('data-i'), 10)); break;
+      case 'mob-hit': mobTap(parseInt(el.getAttribute('data-i'), 10)); break;
       case 'memo-done': memoAction(id, true); break;
       case 'memo-del': memoAction(id, false); break;
       case 'mom': openMom(); break;
@@ -1841,7 +3129,7 @@
       case 'idea-add': addIdea(); break;
       case 'idea-status': cycleIdeaStatus(id); break;
       case 'idea-del': deleteIdea(id); break;
-      case 'draw': drawCard(); break;
+      case 'draw': drawCardAnimated(el); break;
       case 'reward': redeemReward(id); break;
       case 'reward-ok': confirmReward(id); break;
       case 'day': toggleDay(kind, id, parseInt(el.getAttribute('data-day'), 10)); break;
@@ -1853,6 +3141,7 @@
         break;
       case 'add-hw': addItem('hw'); break;
       case 'add-ms': addItem('ms'); break;
+      case 'add-chore': addItem('chore'); break;
       case 'add-prep': addItem('prep'); break;
       case 'add-reward': addItem('reward'); break;
       case 'add-special': addSpecial(); break;
@@ -1902,7 +3191,7 @@
     }
 
     setInterval(function () {
-      if (ui.view === 'schedule' && !document.querySelector('.sheet.is-open')) render();
+      if ((ui.view === 'schedule' || ui.view === 'homework') && !document.querySelector('.sheet.is-open')) render();
     }, 60000);
 
     document.addEventListener('visibilitychange', function () {

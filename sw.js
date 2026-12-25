@@ -1,7 +1,8 @@
-/* 지훈이 하루 보드 · Service Worker
- * 앱 파일은 캐시에서 먼저 열어(오프라인·저속망 대응) Supabase 통신은 캐시하지 않습니다.
+/* 지훈이 하루 보드 · Service Worker (v8)
+ * network-first: 항상 네트워크에서 먼저 받고, 오프라인일 때만 캐시를 씁니다.
+ * Supabase 등 외부 요청은 캐시하지 않습니다.
  */
-var CACHE = 'jihoon-board-v7';
+var CACHE = 'jihoon-board-v8';
 var ASSETS = [
   './',
   './index.html',
