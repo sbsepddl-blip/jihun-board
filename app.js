@@ -78,7 +78,6 @@
       ],
       specials: [
         { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '병원', memo: '' },
-        { id: 'sp-2', date: '2027-01-04', time: '12:30', title: '병원', memo: '' },
         { id: 'sp-3', date: '2027-01-06', time: '09:00~11:00', title: '독서캠프', memo: '' },
         { id: 'sp-4', date: '2027-01-20', time: '11:30', title: '병원 상담', memo: '' }
       ],
