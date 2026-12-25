@@ -692,10 +692,12 @@
     todaySpecials.forEach(function (sp) {
       var st = (sp.time || '').match(/\d{1,2}:\d{2}/);
       var en = (sp.time || '').match(/~\s*(\d{1,2}:\d{2})/);
+      var bStyle = 'background:#ffedd5;color:#9a3412', bLabel = '행사';
+      if (/생일|🎂/.test(sp.title)) { bStyle = 'background:#fce7f3;color:#be185d'; bLabel = '🎂 생일'; }
       rows.push({
         it: { title: sp.title, start: st ? st[0] : (sp.time || '오늘'), end: en ? en[1] : '', back: '', place: '', memo: sp.memo || '' },
         cls: ' is-special',
-        badge: '<span class="badge" style="background:#ffedd5;color:#9a3412">행사</span>'
+        badge: '<span class="badge" style="' + bStyle + '">' + bLabel + '</span>'
       });
     });
     rows.sort(function (a, b) {
@@ -950,7 +952,8 @@
       var evLabel = '', evCls = 'cal-ev';
       if (spList.length) {
         evLabel = spList[0].title.replace(/\s*\(.*?\)\s*/g, '').slice(0, 6);
-        if (/파티|캠프|발표|행사/.test(spList[0].title)) evCls += ' is-party';
+        if (/생일|🎂/.test(spList[0].title)) evCls += ' is-bday';
+        else if (/파티|캠프|발표|행사/.test(spList[0].title)) evCls += ' is-party';
         else if (/돌봄|방학/.test(spList[0].title)) evCls += ' is-green';
       } else if (isDolbomOff) {
         evLabel = '돌봄방학';

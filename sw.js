@@ -2,7 +2,7 @@
  * network-first: 항상 네트워크에서 먼저 받고, 오프라인일 때만 캐시를 씁니다.
  * Supabase 등 외부 요청은 캐시하지 않습니다.
  */
-var CACHE = 'jihoon-board-v16';
+var CACHE = 'jihoon-board-v17';
 var ASSETS = [
   './',
   './index.html',
