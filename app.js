@@ -686,8 +686,26 @@
   }
 
   function timelineHTML() {
-    var rows = itemsWithState();
-    var note = schoolNote(todayKey());
+    var rows = itemsWithState().slice();
+    var tKey = todayKey();
+    var todaySpecials = (state.specials || []).filter(function (sp) { return sp && sp.date === tKey; });
+    todaySpecials.forEach(function (sp) {
+      var st = (sp.time || '').match(/\d{1,2}:\d{2}/);
+      var en = (sp.time || '').match(/~\s*(\d{1,2}:\d{2})/);
+      rows.push({
+        it: { title: sp.title, start: st ? st[0] : (sp.time || '오늘'), end: en ? en[1] : '', back: '', place: '', memo: sp.memo || '' },
+        cls: ' is-special',
+        badge: '<span class="badge" style="background:#ffedd5;color:#9a3412">행사</span>'
+      });
+    });
+    rows.sort(function (a, b) {
+      var am = minutesOf(a.it.start), bm = minutesOf(b.it.start);
+      if (am == null && bm == null) return 0;
+      if (am == null) return -1;
+      if (bm == null) return 1;
+      return am - bm;
+    });
+    var note = schoolNote(tKey);
     var head = '';
     if (note) {
       head = '<div class="rest-note" style="background:#EEF6FF;border-color:#D5E9FF;color:#1D4ED8">' +
