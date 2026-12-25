@@ -80,7 +80,11 @@
       specials: [
         { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '병원', memo: '' },
         { id: 'sp-3', date: '2027-01-06', time: '09:00~11:00', title: '독서캠프', memo: '' },
-        { id: 'sp-4', date: '2027-01-20', time: '11:30', title: '병원 상담', memo: '' }
+        { id: 'sp-4', date: '2027-01-20', time: '11:30', title: '병원 상담', memo: '' },
+        { id: 'sp-bday-dad', date: '2027-01-23', time: '종일', title: '🎂 아빠 생일', memo: '' },
+        { id: 'sp-bday-sy', date: '2027-01-30', time: '종일', title: '🎂 서연 생일', memo: '' },
+        { id: 'sp-bday-mom', date: '2027-06-26', time: '종일', title: '🎂 엄마 생일', memo: '' },
+        { id: 'sp-bday-jh', date: '2027-11-01', time: '종일', title: '🎂 지훈 생일', memo: '' }
       ],
       calendar: {
         holidays: [
@@ -948,25 +952,26 @@
       var spList = (state.specials || []).filter(function (sp) { return sp && sp.date === key; });
       var hol = holidayLabel ? holidayLabel(key) : '';
       var isDolbomOff = key >= '2027-01-04' && key <= '2027-01-08';
-      var evLabel = '', evCls = 'cal-ev';
-      if (spList.length) {
-        evLabel = spList[0].title.replace(/\s*\(.*?\)\s*/g, '').slice(0, 6);
-        if (/생일|🎂/.test(spList[0].title)) evCls += ' is-bday';
-        else if (/파티|캠프|발표|행사/.test(spList[0].title)) evCls += ' is-party';
-        else if (/돌봄|방학/.test(spList[0].title)) evCls += ' is-green';
-      } else if (isDolbomOff) {
-        evLabel = '돌봄방학';
-        evCls += ' is-green';
-      } else if (hol) {
-        evLabel = hol.replace('크리스마스', '성탄절').replace('새해 첫날', '새해').slice(0, 5);
-        evCls += ' is-hol';
+      var evTags = [];
+      spList.slice(0, 2).forEach(function (sp) {
+        var lbl = sp.title.replace(/\s*\(.*?\)\s*/g, '').replace('클락 한 달 살이', '클락').slice(0, 7);
+        var clsEv = 'cal-ev';
+        if (/생일|🎂/.test(sp.title)) clsEv += ' is-bday';
+        else if (/파티|캠프|발표|행사/.test(sp.title)) clsEv += ' is-party';
+        else if (/돌봄|방학/.test(sp.title)) clsEv += ' is-green';
+        evTags.push('<span class="' + clsEv + '">' + esc(lbl) + '</span>');
+      });
+      if (!evTags.length && isDolbomOff) {
+        evTags.push('<span class="cal-ev is-green">돌봄방학</span>');
+      } else if (!evTags.length && hol) {
+        evTags.push('<span class="cal-ev is-hol">' + esc(hol.replace('크리스마스', '성탄절').replace('새해 첫날', '새해').slice(0, 5)) + '</span>');
       }
       cells += '<div class="' + cls + '" data-cal="' + key + '">' +
         (key === latest ? '<span class="cal-char" title="지훈이 말">' + JIHOON_CHAR_SVG + '</span>' : '') +
         (clear
           ? '<span class="cal-stamp" aria-label="올클리어 도장">✨</span><span class="cal-mini">' + d + '</span>'
           : '<span class="cal-num">' + d + '</span>') +
-        (evLabel ? '<span class="' + evCls + '">' + esc(evLabel) + '</span>' : '') +
+        evTags.join('') +
         (stars > 0 ? '<span class="cal-stars">★' + stars + '</span>' : '') +
         (isToday ? '<span class="cal-today">오늘</span>' : '') +
         '</div>';
