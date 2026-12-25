@@ -64,11 +64,17 @@
       rules: [],
       gameHistory: [],
       schedule: [
-        { id: 'sc-school', kind: 'school', title: '신곡초등학교', place: '2학년 2반', days: WEEKDAYS.slice(), start: '08:20', end: '', back: '', memo: '8:20까지 등교', startDate: '', skipDates: [] },
-        { id: 'sc-maxima', kind: 'english', title: '맥시마영어학원', place: '', days: WEEKDAYS.slice(), start: '14:00', end: '15:00', back: '', memo: '숙제 앱 따로 있음 · 1/4 시작', startDate: '2027-01-04', skipDates: [] },
-        { id: 'sc-tkd-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2, 3, 5], start: '15:30', end: '16:30', back: '', memo: '1/4부터 새 시간 (목요일 제외)', startDate: '2027-01-04', skipDates: [] },
-        { id: 'sc-soma', kind: 'soma', title: '소마', place: '', days: [4], start: '15:00', end: '17:00', back: '', memo: '간식 챙기기 · 17:00 픽업 (12/31 방학)', startDate: '', skipDates: ['2026-12-31'] },
-        { id: 'sc-swim', kind: 'swim', title: '수영', place: '', days: [2, 4], start: '18:00', end: '19:00', back: '', memo: '화·목 18:00~19:00', startDate: '2027-01-04', skipDates: [] }
+        { id: 'sc-school', kind: 'school', title: '신곡초등학교', place: '2학년 2반', days: WEEKDAYS.slice(), start: '08:20', end: '', back: '', memo: '8:20까지 등교', startDate: '', endDate: '', skipDates: [] },
+        { id: 'sc-dolbom', kind: 'other', title: '초등돌봄교실', place: '', days: WEEKDAYS.slice(), start: '09:00', end: '15:00', back: '', memo: '1/4~1/8 돌봄 방학 · 1/11~ 14시 학원 조퇴', startDate: '2026-12-31', endDate: '2027-02-23', skipDates: ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
+        { id: 'sc-after-com', kind: 'other', title: '방과후 창의컴퓨터', place: '제1컴퓨터실 2층', days: [1], start: '09:00', end: '10:20', back: '', memo: '겨울방학 시간 · 12/31~2/12', startDate: '2026-12-31', endDate: '2027-02-12', skipDates: [] },
+        { id: 'sc-after-robot', kind: 'other', title: '방과후 로봇&코딩', place: '제1컴퓨터실 2층', days: [2], start: '09:00', end: '10:20', back: '', memo: '겨울방학 시간 · 12/31~2/12', startDate: '2026-12-31', endDate: '2027-02-12', skipDates: [] },
+        { id: 'sc-tkd-old-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2], start: '16:00', end: '', back: '17:35', memo: '집에 17:35 도착 (~1/3)', startDate: '', endDate: '2027-01-03', skipDates: [] },
+        { id: 'sc-tkd-old-b', kind: 'tkd', title: '태권도', place: '', days: [3, 5], start: '15:00', end: '', back: '16:40', memo: '집에 16:40 도착 (~1/3)', startDate: '', endDate: '2027-01-03', skipDates: [] },
+        { id: 'sc-tkd-old-c', kind: 'tkd', title: '태권도', place: '', days: [4], start: '13:30', end: '', back: '', memo: '(~1/3)', startDate: '', endDate: '2027-01-03', skipDates: [] },
+        { id: 'sc-maxima', kind: 'english', title: '맥시마영어학원', place: '', days: WEEKDAYS.slice(), start: '14:00', end: '15:00', back: '', memo: '숙제 앱 따로 있음 · 1/4 시작', startDate: '2027-01-04', endDate: '', skipDates: [] },
+        { id: 'sc-tkd-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2, 3, 5], start: '15:30', end: '16:30', back: '', memo: '1/4부터 새 시간 (목요일 제외)', startDate: '2027-01-04', endDate: '', skipDates: [] },
+        { id: 'sc-soma', kind: 'soma', title: '소마', place: '', days: [4], start: '15:00', end: '17:00', back: '', memo: '간식 챙기기 · 17:00 픽업 (12/31 방학)', startDate: '', endDate: '', skipDates: ['2026-12-31'] },
+        { id: 'sc-swim', kind: 'swim', title: '수영', place: '', days: [2, 4], start: '18:00', end: '19:00', back: '', memo: '화·목 18:00~19:00', startDate: '2027-01-04', endDate: '', skipDates: [] }
       ],
       specials: [
         { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '풀배터리 검사', memo: '' },
@@ -315,10 +321,15 @@
     var timetable = !!opts.timetable;
     return (state.schedule || []).filter(function (s) {
       if (!s || !Array.isArray(s.days)) return false;
-      if (timetable) return s.days.indexOf(wd) >= 0;
+      if (timetable) {
+        if (s.startDate && dateKey < s.startDate) return false;
+        if (s.endDate && dateKey > s.endDate) return false;
+        return s.days.indexOf(wd) >= 0;
+      }
       if (s.kind === 'school' && schoolOff(dateKey)) return false;
       if (s.restFrom && s.restTo && dateKey >= s.restFrom && dateKey <= s.restTo) return false;
       if (s.startDate && dateKey < s.startDate) return false;
+      if (s.endDate && dateKey > s.endDate) return false;
       if (Array.isArray(s.skipDates) && s.skipDates.indexOf(dateKey) >= 0) return false;
       return s.days.indexOf(wd) >= 0;
     }).sort(function (a, b) {
@@ -822,10 +833,11 @@
         }).join('') + '</div>' : '<p class="week-empty">쉬는 날</p>') +
         '</div>';
     }).join('');
-    return '<div class="card"><div class="card-head"><div><h2 class="card-title"><span class="emo">📆</span>주간 시간표</h2>' +
-      '<p class="card-sub">신곡초 2학년 2반 · 태권도 · 소마 · 영어과외</p></div>' +
+    return '<div class="card"><div class="card-head"><div><h2 class="card-title"><span class="emo">📆</span>이번 주 시간표</h2>' +
+      '<p class="card-sub">신곡초 2학년 2반 · 현재 기준 (' + kurz(todayKey()) + ')</p></div>' +
       '<button class="btn btn-sm btn-ghost" data-act="tab" data-tab="schedule">오늘로</button></div>' +
-      restHTML + rows + '</div>';
+      restHTML + rows +
+      '<p class="hint" style="margin-top:10px">12/31~ 돌봄·방과후, 1/4~ 새 학원 시간표는 날짜에 맞춰 자동으로 바뀌어요!</p></div>';
   }
 
   /* ─────────────────────────────────────────────
