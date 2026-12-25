@@ -1,4 +1,4 @@
-/* 지훈이 하루 보드 · app.js (v28)
+/* 지훈이 하루 보드 · app.js (v29)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
@@ -890,7 +890,7 @@
     var note = schoolNote(key);
     var noteHTML = note ? '<div class="brief-note">🏫 ' + esc(note.text) + '</div>' : '';
     if (!rows.length) {
-      return noteHTML + '<div class="brief-empty">학원 일정 없음</div>';
+      return noteHTML + '<div class="brief-empty">일정 없음</div>';
     }
     var list = rows.map(function (r) {
       var it = r.it;
