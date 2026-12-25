@@ -1,4 +1,4 @@
-/* 지훈이 하루 보드 · app.js (v27)
+/* 지훈이 하루 보드 · app.js (v28)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
@@ -392,12 +392,6 @@
     });
   }
   function missionsToday(key) { return missionsFor(key || todayKey()); }
-  function specialsUpcoming() {
-    var k = todayKey();
-    return (state.specials || []).filter(function (s) { return s && s.date >= k; })
-      .sort(function (a, b) { return (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')); })
-      .slice(0, 5);
-  }
   function dday(dateKey) {
     var a = parseYmd(todayKey()), b = parseYmd(dateKey);
     return Math.round((b - a) / 86400000);
@@ -647,32 +641,7 @@
     else if (ui.view === 'mom') html = viewMom();
     else html = viewSchedule();
     root.innerHTML = html;
-    centerWeekStrip();
     updateSyncBadge();
-  }
-
-  /* v26: 가로 스와이프 시간표의 가운데(이번 주) 페이지로 스크롤을 맞춘다 */
-  function centerWeekStrip() {
-    var strip = document.getElementById('wkStrip');
-    if (!strip) return;
-    try { strip.scrollLeft = strip.clientWidth; } catch (e) { /* noop */ }
-  }
-
-  var weekScrollTimer = null;
-  function onDocScroll(e) {
-    var t = e.target;
-    if (!t || t.id !== 'wkStrip') return;
-    if (weekScrollTimer) clearTimeout(weekScrollTimer);
-    weekScrollTimer = setTimeout(function () {
-      var strip = document.getElementById('wkStrip');
-      if (!strip || !strip.clientWidth) return;
-      if (ui.view !== 'schedule') return;
-      var idx = Math.round(strip.scrollLeft / strip.clientWidth);
-      if (idx === 1 || idx < 0 || idx > 2) return;
-      if (Math.abs(strip.scrollLeft - idx * strip.clientWidth) > 2) return; // 아직 스냅이 끝나지 않은 중간 위치
-      ui.weekOffset = (ui.weekOffset || 0) + (idx - 1);
-      render();
-    }, 150);
   }
 
   /* ─────────────────────────────────────────────
@@ -800,30 +769,15 @@
       groupHTML('🎒', '학원 준비물', academyItems, function (p) { return (KIND_LABEL[p.when] || '학원') + ' 갈 때'; });
 
     return '<div class="card-head"><h2 class="card-title"><span class="emo">🎒</span>오늘의 준비물</h2>' +
-      '<span class="card-sub">' + done + ' / ' + list.length + '</span></div>' +
+      (list.length ? '<span class="card-sub">' + done + ' / ' + list.length + '</span>' : '') + '</div>' +
       (all ? '<div class="allclear" style="padding:14px;margin-bottom:12px"><h3 style="font-size:18px">스스로 준비 완료! 멋져요 👍</h3>' +
         '<p>' + (log.prepBonus ? '보너스 별도 받았어요 ⭐' : '') + '</p></div>' : '') +
-      (list.length ? groups : '<p class="empty">오늘 챙길 준비물이 없어요. 쉬는 날엔 가방 챙길 것도 없어요!</p>') +
+      (list.length ? groups : '<p class="brief-empty prep-empty">준비물 없음</p>') +
       (list.length ? '<p class="hint" style="margin-top:8px">다 챙기면 보너스 별 +1 ⭐ (하루 한 번)</p>' : '');
   }
 
   function prepSectionHTML() {
     return '<div class="card prep-card">' + prepBodyHTML() + '</div>';
-  }
-
-  function specialsHTML() {
-    var list = specialsUpcoming();
-    if (!list.length) return '';
-    return '<div class="card"><div class="card-head"><h2 class="card-title"><span class="emo">🗓️</span>다가오는 특별 일정</h2></div>' +
-      list.map(function (s) {
-        var d = parseYmd(s.date);
-        var n = dday(s.date);
-        var badge = n === 0 ? '<span class="dday-badge">오늘</span>' : '<span class="badge badge-soft">D-' + n + '</span>';
-        return '<div class="special-row' + (n === 0 ? ' is-dday' : '') + '">' +
-          '<div class="d">' + (d.getMonth() + 1) + '/' + d.getDate() + '<small>' + DAY_NAMES[d.getDay()] + '요일</small></div>' +
-          '<div class="t">' + esc(s.title) + (s.memo ? '<small>' + esc((s.time ? s.time + ' · ' : '') + s.memo) + '</small>' : (s.time ? '<small>' + esc(s.time) + '</small>' : '')) + '</div>' +
-          '<div>' + badge + '</div></div>';
-      }).join('') + '</div>';
   }
 
   function cheerCardHTML() {
@@ -853,7 +807,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 9-B. v26/v27 일정 탭 (브리핑+준비물 · 별 보드 달력 · 스와이프 시간표 · 가족 보드 · 1줄 새 소식 띠)
+   * 9-B. v28 일정 탭 (브리핑+준비물 · 별 보드 달력 · 가족 보드 · 1줄 새 소식 띠)
    * ───────────────────────────────────────────── */
   function hasBatchim(s) {
     var t = String(s || '').replace(/\s+$/, '');
@@ -976,18 +930,17 @@
       '</div>';
   }
 
-  /* 둘째 블록: 아침 브리핑 + 오늘의 준비물 통합 (v27: 준비물 없는 날은 준비물 섹션 통째로 숨김) */
+  /* 둘째 블록: 아침 브리핑 + 오늘의 준비물 통합 (v28: 일정·준비물 블록은 빈 날에도 항상 표시) */
   function briefCardHTML() {
     var w = weatherInfo();
-    var hasPreps = prepsToday().length > 0;
     return '<div class="card v26-brief">' +
       '<p class="brief-greet">' + briefGreetHTML() + '</p>' +
       '<div class="brief-briefing">' +
         '<p class="brief-weather"><span class="bw-emo" aria-hidden="true">🌤️</span><span><b>날씨</b> ' + esc(w.shortLine) + '</span></p>' +
         briefingScheduleHTML() +
       '</div>' +
-      (hasPreps ? '<div class="brief-divider"></div>' +
-        '<div class="brief-prep">' + prepBodyHTML() + '</div>' : '') +
+      '<div class="brief-divider"></div>' +
+      '<div class="brief-prep">' + prepBodyHTML() + '</div>' +
       '</div>';
   }
 
@@ -1085,189 +1038,6 @@
       '<div class="cm-grid" id="calGridV26">' + cells + '</div>' +
       '<div class="cm-sum"><span>이 달 모은 별 <b>★' + monthStars + '</b></span><span class="dot">·</span><span>올클리어 <b>' + clearDays + '일</b></span></div>' +
       calDetailHTML(pick) +
-      '</div>';
-  }
-
-  /* 넷째 블록: 시간표로 보기 (월~금 세로 타임라인 · 가로 스와이프로 주 이동) */
-  var WEEK_COLS = [1, 2, 3, 4, 5];
-  var WEEK_HH = 24;
-
-  function weekMonday(offset) {
-    var base = now();
-    var dow = base.getDay();
-    var delta = dow === 0 ? -6 : 1 - dow;
-    return new Date(base.getFullYear(), base.getMonth(), base.getDate() + delta + (offset || 0) * 7);
-  }
-  function weekRangeLabel(offset) {
-    var mon = weekMonday(offset);
-    var sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
-    return (mon.getMonth() + 1) + '/' + mon.getDate() + ' - ' + (sun.getMonth() + 1) + '/' + sun.getDate();
-  }
-  function shortSchTitle(it) {
-    if (it.kind === 'school') return '신곡초';
-    return String(it.title || '')
-      .replace('초등돌봄교실', '돌봄')
-      .replace('방과후 ', '')
-      .replace('창의컴퓨터', '컴퓨터')
-      .replace('로봇&코딩', '로봇코딩')
-      .replace('영어학원', '');
-  }
-  function cleanWeekMemo(it, dayKey) {
-    var memoTxt = (it.memo || '').replace(/\d{1,2}:\d{2}까지\s*등교\s*(→\s*)?/g, '').replace(/\d{1,2}:\d{2}\s*픽업/g, '').replace(/\s*·\s*$/g, '').replace(/^\s*·\s*/g, '').trim();
-    if (dayKey >= '2027-01-04' && dayKey <= '2027-01-08' && memoTxt.indexOf('돌봄 이동') >= 0) memoTxt = memoTxt.replace('돌봄 이동', '끝나고 집으로');
-    return memoTxt;
-  }
-
-  function weekPageHTML(offset) {
-    var todayStr = todayKey();
-    var mon = weekMonday(offset);
-    var days = WEEK_COLS.map(function (wd, idx) {
-      var d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + idx);
-      return { wd: wd, key: ymd(d), d: d };
-    });
-    var sunday = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
-    var restHTML = '';
-    if (ymd(sunday) >= '2027-01-30' && ymd(mon) <= '2027-02-28') {
-      restHTML = '<div class="rest-note wk-rest"><span>✈️</span><span>클락 한 달 살이 기간 (1/30~2/28)</span></div>';
-    }
-    var blocksByDay = {};
-    var heads = '';
-    var minStart = null, maxEnd = null;
-    days.forEach(function (day) {
-      var items = schFor(day.key, day.wd, { timetable: true });
-      var sps = (state.specials || []).filter(function (sp) { return sp && sp.date === day.key; });
-      var list = [];
-      var alldayHTML = '';
-      sps.forEach(function (sp) {
-        var st = (sp.time || '').match(/\d{1,2}:\d{2}/);
-        var en = (sp.time || '').match(/~\s*(\d{1,2}:\d{2})/);
-        var isBday = /생일|🎂/.test(sp.title);
-        if (st) {
-          var sm = minutesOf(st[0]);
-          var em = en ? minutesOf(en[1]) : sm + 60;
-          list.push({ title: sp.title, short: sp.title.replace(/🎂\s*/, ''), startMin: sm, endMin: Math.max(sm + 30, em), kind: 'special', isBday: isBday, memo: sp.memo || '', place: '' });
-        } else {
-          alldayHTML += '<span class="wk-allday">' + (isBday ? '🎂' : '🎉') + '</span>' +
-            '<span class="wk-allday-lbl">' + esc(sp.title.replace(/🎂\s*/, '').slice(0, 6)) + '</span>';
-        }
-      });
-      items.forEach(function (it) {
-        var sm = minutesOf(it.start);
-        if (sm == null) return;
-        var em = minutesOf(it.end);
-        var dur = em != null && em > sm ? em - sm : 60;
-        list.push({ title: it.title, short: shortSchTitle(it), startMin: sm, endMin: sm + dur, kind: it.kind || 'other', isBday: false, memo: cleanWeekMemo(it, day.key), place: it.place || '' });
-      });
-      list.forEach(function (b) {
-        if (minStart == null || b.startMin < minStart) minStart = b.startMin;
-        if (maxEnd == null || b.endMin > maxEnd) maxEnd = b.endMin;
-      });
-      blocksByDay[day.key] = list;
-      var holLbl = holidayLabel(day.key);
-      var isToday = day.key === todayStr;
-      var vac = vacationOn(day.key);
-      heads += '<div class="wk-dh' + (isToday ? ' is-today' : '') + (holLbl ? ' is-hol' : '') + '">' +
-        '<b>' + DAY_NAMES[day.wd] + '</b>' +
-        '<small>' + kurz(day.key) + '</small>' +
-        (isToday ? '<span class="wk-today">오늘</span>' : '') +
-        alldayHTML +
-        (holLbl ? '<span class="wk-hid">' + esc(holLbl.replace('크리스마스', '성탄').slice(0, 3)) + '</span>' : (vac && !items.length ? '<span class="wk-hid">방학</span>' : '')) +
-        '</div>';
-    });
-    var minH = minStart == null ? 9 : Math.floor(minStart / 60);
-    var maxH = maxEnd == null ? 15 : Math.ceil(maxEnd / 60);
-    minH = Math.max(0, Math.min(minH, 20));
-    maxH = Math.max(minH + 3, Math.min(24, maxH));
-    var hh = WEEK_HH;
-    var bodyHeight = (maxH - minH) * hh;
-    var gutter = '';
-    for (var h = minH; h < maxH; h++) {
-      gutter += '<span class="wk-hour" style="top:' + ((h - minH) * hh) + 'px">' + h + '시</span>';
-    }
-    var cols = days.map(function (day) {
-      var blocks = (blocksByDay[day.key] || []).slice().sort(function (a, b) {
-        return a.startMin - b.startMin || a.endMin - b.endMin;
-      });
-      var laneEnds = [];
-      blocks.forEach(function (b) {
-        var lane = -1;
-        for (var li = 0; li < laneEnds.length; li++) {
-          if (laneEnds[li] <= b.startMin) { lane = li; break; }
-        }
-        if (lane < 0) { lane = laneEnds.length; laneEnds.push(0); }
-        laneEnds[lane] = b.endMin;
-        b._lane = lane;
-      });
-      var lanes = Math.max(1, laneEnds.length);
-      var inner = blocks.map(function (b) {
-        var top = (b.startMin - minH * 60) / 60 * hh + 1;
-        var height = Math.max(18, (b.endMin - b.startMin) / 60 * hh - 2);
-        var cls = 'wk-block k-' + b.kind + (b.isBday ? ' is-bday' : '');
-        var style = 'top:' + top + 'px;height:' + height + 'px';
-        if (lanes > 1) {
-          style += ';left:calc(' + (b._lane * 100 / lanes) + '% + 1px);width:calc(' + (100 / lanes) + '% - 2px)';
-          cls += ' is-split';
-        }
-        var titleAttr = b.short + ' · ' + hhmm(b.startMin) + '~' + hhmm(b.endMin) +
-          (b.place ? ' · ' + b.place : '') + (b.memo ? ' · ' + b.memo : '');
-        var showSub = height >= hh + 4 && lanes === 1;
-        return '<div class="' + cls + '" style="' + style + '" title="' + esc(titleAttr) + '">' +
-          '<b>' + esc(b.short) + '</b>' +
-          (showSub ? '<small>' + esc(hhmm(b.startMin)) + (b.place ? ' ' + esc(b.place) : (b.memo ? ' ' + esc(b.memo) : '')) + '</small>' : '') +
-          '</div>';
-      }).join('');
-      return '<div class="wk-col" style="height:' + bodyHeight + 'px">' + inner + '</div>';
-    }).join('');
-    var emptyHTML = minStart == null ? '<div class="wk-empty">이 주는 학교·학원 일정이 없어요. 푹 쉬어요! 🏠</div>' : '';
-    var weekendHTML = [5, 6].map(function (add) {
-      var wd = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + add);
-      var key = ymd(wd);
-      var sps = (state.specials || []).filter(function (sp) { return sp && sp.date === key; });
-      var isToday = key === todayStr;
-      var hol = holidayLabel(key);
-      var vac = vacationOn(key);
-      var evHTML = sps.map(function (sp) {
-        var bday = /생일|🎂/.test(sp.title);
-        return '<span class="wk-we-ev' + (bday ? ' is-bday' : '') + '">' + esc(sp.title) + (sp.time && sp.time !== '종일' ? ' <small>' + esc(sp.time) + '</small>' : '') + '</span>';
-      }).join('');
-      return '<div class="wk-we-item' + (isToday ? ' is-today' : '') + (hol ? ' is-hol' : '') + '">' +
-        '<span class="wk-we-date">' + DAY_NAMES[wd.getDay()] + ' ' + kurz(key) + '</span>' +
-        (isToday ? '<span class="wk-we-today">오늘</span>' : '') +
-        (hol ? '<span class="wk-we-hol">' + esc(hol.replace('크리스마스', '성탄').slice(0, 4)) + '</span>' : '') +
-        (evHTML || (vac ? '<span class="wk-we-ev is-plain">' + esc(vac.label) + '</span>' : '')) +
-        '</div>';
-    }).join('');
-    return '<div class="wk-page">' +
-      restHTML +
-      '<div class="wk-headrow"><div class="wk-gutter"></div>' + heads + '</div>' +
-      '<div class="wk-bodyrow">' +
-        '<div class="wk-gutter wk-times" style="height:' + bodyHeight + 'px">' + gutter + '</div>' +
-        '<div class="wk-cols">' + cols + '</div>' +
-      '</div>' +
-      '<div class="wk-weekend">' + weekendHTML + '</div>' +
-      emptyHTML +
-      '</div>';
-  }
-
-  function timetableCardHTML() {
-    var offset = ui.weekOffset || 0;
-    var label = weekRangeLabel(offset);
-    var sub = offset === 0 ? '이번 주' : (offset === -1 ? '지난 주' : (offset === 1 ? '다음 주' : (offset < 0 ? Math.abs(offset) + '주 전' : offset + '주 뒤')));
-    var pages = '';
-    for (var k = -1; k <= 1; k++) pages += weekPageHTML(offset + k);
-    return '<div class="card v26-week">' +
-      '<div class="wk-top">' +
-        '<h2 class="card-title"><span class="emo">📆</span>시간표로 보기</h2>' +
-        '<span class="wk-topright"><span class="wk-sub" id="wkRangeSub">' + esc(sub) + '</span>' +
-        (offset !== 0 ? '<button class="btn btn-sm btn-soft wk-this" data-act="week-this">이번 주로</button>' : '') + '</span>' +
-      '</div>' +
-      '<div class="wk-range">' +
-        '<button class="wk-arrow" data-act="week-prev" aria-label="이전 주">‹</button>' +
-        '<b class="wk-range-label" id="wkRangeLabel">' + esc(label) + '</b>' +
-        '<button class="wk-arrow" data-act="week-next" aria-label="다음 주">›</button>' +
-      '</div>' +
-      '<div class="wk-strip" id="wkStrip" tabindex="0" aria-label="주간 시간표 · 옆으로 넘겨서 이전 주 다음 주 보기">' + pages + '</div>' +
-      '<p class="wk-hint">← 옆으로 스와이프해서 지난 주 · 다음 주 보기 →</p>' +
       '</div>';
   }
 
@@ -1484,7 +1254,7 @@
   }
 
   function viewSchedule() {
-    return topBlockHTML() + childAlertsHTML() + briefCardHTML() + compactCalendarHTML() + timetableCardHTML() + familyBoardHTML() + specialsHTML();
+    return topBlockHTML() + childAlertsHTML() + briefCardHTML() + compactCalendarHTML() + familyBoardHTML();
   }
 
   /* ─────────────────────────────────────────────
@@ -4059,7 +3829,6 @@
     document.addEventListener('input', function (e) {
       if (e.target && e.target.id === 'famText') ui.famDraft = e.target.value;
     });
-    document.addEventListener('scroll', onDocScroll, true);
 
     if (window.JiSync && window.JiSync.init) {
       window.JiSync.init({

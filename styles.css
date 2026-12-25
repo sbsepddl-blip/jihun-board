@@ -771,7 +771,6 @@ button { cursor: pointer; border: 0; background: none; }
 .special-row .t { font-size: 15px; font-weight: 800; letter-spacing: -.02em; }
 .special-row .t small { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
 .special-row.is-dday { border-color: var(--blue-300); background: #EDF6FF; }
-.dday-badge { font-size: 11px; font-weight: 900; color: #fff; background: var(--blue-500); padding: 2px 8px; border-radius: 999px; }
 
 /* ── 엄마 모드 ───────────────────────────── */
 .mom { display: flex; flex-direction: column; gap: 12px; }
@@ -1341,66 +1340,6 @@ textarea.input { min-height: 76px; resize: vertical; }
 .cal-detail-sch b { color: var(--blue-700); font-weight: 900; margin-right: 2px; }
 .cal-detail-note { font-size: 11.5px; font-weight: 800; color: #1D4ED8; }
 .cal-detail-none { font-size: 12px; color: var(--muted); font-weight: 700; }
-
-/* 4) 넷째 블록: 시간표로 보기 (가로 스와이프) */
-.v26-week { padding: 14px 12px 12px; }
-.wk-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; }
-.wk-top .card-title { font-size: 18px; }
-.wk-sub { font-size: 11.5px; font-weight: 800; color: var(--blue-700); background: var(--blue-100); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.wk-topright { display: flex; align-items: center; gap: 6px; }
-.wk-this { min-height: 34px; padding: 0 10px; font-size: 12px; border-radius: 10px; }
-.wk-range { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 6px; margin: 8px 0; }
-.wk-arrow { width: 44px; height: 40px; border-radius: 13px; background: var(--blue-50); border: 1.5px solid var(--blue-100); color: var(--blue-600); font-size: 22px; font-weight: 900; display: grid; place-items: center; line-height: 1; }
-.wk-arrow:active { background: var(--blue-100); }
-.wk-range-label { text-align: center; font-size: 17px; font-weight: 900; letter-spacing: -.02em; color: var(--ink); }
-.wk-strip { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; border-radius: 16px; }
-.wk-strip::-webkit-scrollbar { display: none; }
-.wk-page { flex: 0 0 100%; width: 100%; min-width: 100%; scroll-snap-align: center; scroll-snap-stop: always; padding: 0 2px; }
-.wk-rest { margin-bottom: 8px; }
-.wk-headrow { display: grid; grid-template-columns: 24px repeat(5, 1fr); gap: 0; margin-bottom: 2px; }
-.wk-gutter { width: 24px; }
-.wk-dh { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 2px 0 4px; font-size: 11px; color: var(--muted); text-align: center; line-height: 1.15; }
-.wk-dh b { font-size: 13px; font-weight: 900; color: var(--ink-soft); }
-.wk-dh small { font-size: 9.5px; font-weight: 700; color: var(--muted); }
-.wk-dh.is-today { background: #EAF4FF; border-radius: 10px 10px 0 0; }
-.wk-dh.is-today b { color: var(--blue-700); }
-.wk-dh.is-hol b { color: #C0394B; }
-.wk-today { font-size: 8px; font-weight: 900; color: #fff; background: var(--blue-500); border-radius: 999px; padding: 0 4px; margin-top: 1px; }
-.wk-allday { font-size: 12px; line-height: 1.1; }
-.wk-allday-lbl { max-width: 100%; font-size: 7.5px; font-weight: 800; color: #BE185D; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wk-hid { font-size: 8px; font-weight: 800; color: #C0394B; }
-.wk-bodyrow { display: grid; grid-template-columns: 24px 1fr; }
-.wk-times { position: relative; width: 24px; }
-.wk-hour { position: absolute; left: 0; font-size: 8.5px; font-weight: 800; color: var(--muted); transform: translateY(-5px); white-space: nowrap; }
-.wk-cols { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: repeating-linear-gradient(to bottom, transparent 0, transparent 23px, #E3EEFA 23px, #E3EEFA 24px); }
-.wk-col { position: relative; border-right: 1px solid var(--line); min-width: 0; }
-.wk-block { position: absolute; left: 1px; right: 1px; border-radius: 6px; padding: 1px 2px; overflow: hidden; display: flex; flex-direction: column; justify-content: center; line-height: 1.12; border: 1px solid transparent; }
-.wk-block b { font-size: 9px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.04em; }
-.wk-block small { font-size: 7px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
-.wk-block.k-school { background: #DCEBFF; border-color: #9CC8FA; color: #17458A; }
-.wk-block.k-tkd { background: #FFE9D6; border-color: #F8C28E; color: #9A4A12; }
-.wk-block.k-soma { background: #EDE4FF; border-color: #C4B0F5; color: #5B3A9C; }
-.wk-block.k-english { background: #DCF7E6; border-color: #93D9B0; color: #1B6B45; }
-.wk-block.k-swim { background: #D9F4FB; border-color: #8AD6EA; color: #0F6178; }
-.wk-block.k-other { background: #E7EEFF; border-color: #B4C6F7; color: #2B4AA0; }
-.wk-block.k-special { background: #FFF0E0; border-color: #F5C08A; color: #8A4B10; border-style: dashed; }
-.wk-block.k-special.is-bday { background: #FCE7F3; border-color: #F7A8CF; color: #AD1A5C; }
-.wk-block.is-split { right: auto; }
-.wk-block.is-split b { font-size: 8px; letter-spacing: -.06em; }
-.wk-empty { margin-top: 8px; font-size: 12.5px; font-weight: 700; color: var(--muted); text-align: center; }
-.wk-hint { margin: 8px 0 0; text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); }
-.wk-weekend { display: flex; gap: 6px; margin-top: 6px; }
-.wk-we-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 4px 7px; border-radius: 10px; background: var(--blue-25); border: 1px solid var(--line); font-size: 10.5px; font-weight: 800; color: var(--ink-soft); white-space: nowrap; overflow: hidden; }
-.wk-we-item.is-today { background: #EAF4FF; border-color: var(--blue-300); color: var(--blue-700); }
-.wk-we-item.is-hol { background: #FFF5F5; border-color: #FFE0E3; color: #C0394B; }
-.wk-we-date { flex: 0 0 auto; color: var(--muted); font-weight: 800; }
-.wk-we-item.is-today .wk-we-date { color: var(--blue-600); }
-.wk-we-today { flex: 0 0 auto; font-size: 8px; font-weight: 900; color: #fff; background: var(--blue-500); border-radius: 999px; padding: 0 4px; }
-.wk-we-hol { flex: 0 0 auto; font-weight: 800; }
-.wk-we-ev { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 900; color: #BE185D; }
-.wk-we-ev.is-bday { color: #BE185D; }
-.wk-we-ev.is-plain { color: var(--muted); font-weight: 800; }
-.wk-we-ev small { font-weight: 700; font-size: 9px; color: #B45309; }
 
 /* 5) 다섯째 블록: 메모장 · 응원보드 (통합 가족 보드) */
 .v26-fam { padding: 14px 14px 14px; }
