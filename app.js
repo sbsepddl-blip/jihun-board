@@ -119,6 +119,7 @@
     ideasSeen: 0,
     sheet: null,
     calMonth: '',
+    weekOffset: 0,
     game: null
   };
 
@@ -324,6 +325,7 @@
       if (timetable) {
         if (s.startDate && dateKey < s.startDate) return false;
         if (s.endDate && dateKey > s.endDate) return false;
+        if (Array.isArray(s.skipDates) && s.skipDates.indexOf(dateKey) >= 0) return false;
         return s.days.indexOf(wd) >= 0;
       }
       if (s.kind === 'school' && schoolOff(dateKey)) return false;
@@ -808,36 +810,59 @@
    * ───────────────────────────────────────────── */
   function viewWeekly() {
     var order = [1, 2, 3, 4, 5, 6, 0];
-    var today = now().getDay();
+    var base = now();
+    var todayStr = todayKey();
+    var dow = base.getDay();
+    var mondayDelta = dow === 0 ? -6 : (1 - dow);
+    var offset = ui.weekOffset || 0;
+    var monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + mondayDelta + offset * 7);
+    var sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+    function ymd(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+    var weekTitle = offset === 0 ? '이번 주 시간표' : (offset === 1 ? '다음 주 시간표' : (offset === -1 ? '지난 주 시간표' : (kurz(ymd(monday)) + ' 주 시간표')));
+    var rangeStr = kurz(ymd(monday)) + '~' + kurz(ymd(sunday));
     var rest = (state.schedule || []).filter(function (s) {
-      return s.restFrom && s.restTo && todayKey() >= s.restFrom && todayKey() <= s.restTo;
+      return s.restFrom && s.restTo && ymd(sunday) >= s.restFrom && ymd(monday) <= s.restTo;
     });
     var restHTML = rest.map(function (s) {
       var period = (s.restFrom && s.restTo) ? (kurz(s.restFrom) + '~' + kurz(s.restTo) + ' · ') : '';
       return '<div class="rest-note"><span>🏊</span><span>' + esc(s.title) + ' · ' + esc(period + (s.memo || '휴원 중')) +
         '</span><span class="badge badge-rest">휴원</span></div>';
     }).join('');
-    var rows = order.map(function (wd) {
-      var items = schFor(todayKey(), wd, { timetable: true });
-      return '<div class="week-row' + (wd === today ? ' is-today' : '') + '">' +
-        '<div class="week-day"><b>' + DAY_NAMES[wd] + '요일</b>' + (wd === today ? '<span class="badge badge-soft">오늘</span>' : '') + '</div>' +
-        (items.length ? '<div class="week-items">' + items.map(function (it) {
-          var t = it.start || '—';
-          var extra = [it.place, it.end ? it.start + '~' + it.end : '', it.back ? '귀가 ' + it.back : ''].filter(Boolean).join(' · ');
-          var badges = '';
-          if (it.startDate && it.startDate > todayKey()) badges += ' <span class="badge badge-soft">' + esc(kurz(it.startDate)) + '부터</span>';
-          if (it.restFrom && it.restTo && todayKey() >= it.restFrom && todayKey() <= it.restTo) badges += ' <span class="badge badge-rest">휴원</span>';
-          return '<div class="week-item"><span class="t">' + esc(t) + '</span><span class="n">' + esc(it.title) + badges +
-            (extra ? '<small> · ' + esc(extra) + '</small>' : '') + '</span></div>' +
-            (it.memo ? '<div class="week-memo">' + esc(it.memo) + '</div>' : '');
-        }).join('') + '</div>' : '<p class="week-empty">쉬는 날</p>') +
+    var rows = order.map(function (wd, idx) {
+      var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+      var dayKey = ymd(d);
+      var isToday = dayKey === todayStr;
+      var items = schFor(dayKey, wd, { timetable: true });
+      var daySpecials = (state.specials || []).filter(function (sp) { return sp && sp.date === dayKey; });
+      return '<div class="week-row' + (isToday ? ' is-today' : '') + '">' +
+        '<div class="week-day"><b>' + DAY_NAMES[wd] + ' <small style="font-weight:500;opacity:.68">' + esc(kurz(dayKey)) + '</small></b>' + (isToday ? '<span class="badge badge-soft">오늘</span>' : '') + '</div>' +
+        ((items.length || daySpecials.length) ? '<div class="week-items">' +
+          daySpecials.map(function (sp) {
+            return '<div class="week-item"><span class="t">' + esc(sp.time || '종일') + '</span><span class="n">' + esc(sp.title) + ' <span class="badge badge-soft">특별</span></span></div>' +
+              (sp.memo ? '<div class="week-memo">' + esc(sp.memo) + '</div>' : '');
+          }).join('') +
+          items.map(function (it) {
+            var t = it.start || '—';
+            var extra = [it.place, it.end ? it.start + '~' + it.end : '', it.back ? '귀가 ' + it.back : ''].filter(Boolean).join(' · ');
+            var badges = '';
+            if (it.restFrom && it.restTo && dayKey >= it.restFrom && dayKey <= it.restTo) badges += ' <span class="badge badge-rest">휴원</span>';
+            return '<div class="week-item"><span class="t">' + esc(t) + '</span><span class="n">' + esc(it.title) + badges +
+              (extra ? '<small> · ' + esc(extra) + '</small>' : '') + '</span></div>' +
+              (it.memo ? '<div class="week-memo">' + esc(it.memo) + '</div>' : '');
+          }).join('') + '</div>' : '<p class="week-empty">쉬는 날</p>') +
         '</div>';
     }).join('');
-    return '<div class="card"><div class="card-head"><div><h2 class="card-title"><span class="emo">📆</span>이번 주 시간표</h2>' +
-      '<p class="card-sub">신곡초 2학년 2반 · 현재 기준 (' + kurz(todayKey()) + ')</p></div>' +
+    var navHTML = '<div class="btn-row" style="gap:6px;margin:8px 0 12px">' +
+      '<button class="btn btn-sm btn-ghost" data-act="week-prev" aria-label="이전 주">‹</button>' +
+      '<button class="btn btn-sm ' + (offset === 0 ? 'btn-primary' : 'btn-ghost') + '" data-act="week-this" style="flex:1">이번 주</button>' +
+      '<button class="btn btn-sm ' + (offset === 1 ? 'btn-primary' : 'btn-ghost') + '" data-act="week-next1" style="flex:1">다음 주</button>' +
+      '<button class="btn btn-sm btn-ghost" data-act="week-next" aria-label="다음 주">›</button>' +
+      '</div>';
+    return '<div class="card"><div class="card-head"><div><h2 class="card-title"><span class="emo">📆</span>' + esc(weekTitle) + '</h2>' +
+      '<p class="card-sub">신곡초 2학년 2반 · ' + esc(rangeStr) + '</p></div>' +
       '<button class="btn btn-sm btn-ghost" data-act="tab" data-tab="schedule">오늘로</button></div>' +
-      restHTML + rows +
-      '<p class="hint" style="margin-top:10px">12/31~ 돌봄·방과후, 1/4~ 새 학원 시간표는 날짜에 맞춰 자동으로 바뀌어요!</p></div>';
+      navHTML + restHTML + rows +
+      '<p class="hint" style="margin-top:10px">각 날짜에 맞춰 돌봄·방과후·1/4~ 새 학원 시간표·특별 일정이 자동으로 보여요!</p></div>';
   }
 
   /* ─────────────────────────────────────────────
@@ -3119,6 +3144,10 @@
       case 'cal-prev': ui.calMonth = shiftMonth(ui.calMonth, -1); render(); break;
       case 'cal-next': ui.calMonth = shiftMonth(ui.calMonth, 1); render(); break;
       case 'cal-today': ui.calMonth = calMonthInit(); render(); break;
+      case 'week-prev': ui.weekOffset = (ui.weekOffset || 0) - 1; render(); break;
+      case 'week-this': ui.weekOffset = 0; render(); break;
+      case 'week-next1': ui.weekOffset = 1; render(); break;
+      case 'week-next': ui.weekOffset = (ui.weekOffset || 0) + 1; render(); break;
       case 'game': startGame(el.getAttribute('data-game')); break;
       case 'game-close': closeGame(); break;
       case 'bingo-cell': bingoTap(parseInt(el.getAttribute('data-i'), 10)); break;
