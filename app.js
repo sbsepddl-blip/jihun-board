@@ -1,4 +1,4 @@
-/* 지훈이 하루 보드 · app.js (v26)
+/* 지훈이 하루 보드 · app.js (v27)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
@@ -853,7 +853,7 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 9-B. v26 일정 탭 (전광판 · 브리핑+준비물 · 별 보드 달력 · 스와이프 시간표 · 가족 보드)
+   * 9-B. v26/v27 일정 탭 (브리핑+준비물 · 별 보드 달력 · 스와이프 시간표 · 가족 보드 · 1줄 새 소식 띠)
    * ───────────────────────────────────────────── */
   function hasBatchim(s) {
     var t = String(s || '').replace(/\s+$/, '');
@@ -863,43 +863,32 @@
     return (c - 0xAC00) % 28 !== 0;
   }
 
-  /* 날씨: state.weather(문자열 또는 객체)가 있으면 쓰고, 없으면 계절에 맞는 다정한 멘트 */
+  /* 날씨 (v27 초간결): state.weather 있으면 '{온도} · {요약}', 없으면 계절 한 줄(추운 겨울날 🧣) */
   function weatherInfo() {
     var w = state && state.weather;
-    if (typeof w === 'string' && w.trim()) return { has: true, summary: w.trim(), tipLine: w.trim() };
+    if (typeof w === 'string' && w.trim()) return { has: true, summary: w.trim(), shortLine: w.trim() };
     if (w && typeof w === 'object') {
-      var tip = String(w.tip || w.text || w.message || w.line || '').trim();
+      var sky = String(w.summary || w.desc || w.sky || w.condition || '').trim();
+      var tempTxt = '';
+      if (w.temp !== undefined && w.temp !== null && w.temp !== '') {
+        tempTxt = String(w.temp).trim();
+        if (!/[도°]/.test(tempTxt)) tempTxt += '°';
+      }
       var parts = [];
-      var sky = w.summary || w.desc || w.sky || w.condition || '';
-      if (sky) parts.push(String(sky));
-      if (w.temp !== undefined && w.temp !== null && w.temp !== '') parts.push('기온 ' + w.temp + '도');
-      if (w.low !== undefined && w.low !== null && w.low !== '') parts.push('최저 ' + w.low + '도');
-      if (w.high !== undefined && w.high !== null && w.high !== '') parts.push('최고 ' + w.high + '도');
-      var summary = parts.join(' · ');
-      if (!tip && summary) {
-        if (/비|눈|소나기|우박|장마/.test(summary)) tip = '우산 챙기고 조심히 다녀와! ☔';
-        else if (/춥|한파|추위|영하|-\d/.test(summary)) tip = '따뜻하게 입고 나가자! 🧣';
-        else if (/미세먼지|먼지|나쁨/.test(summary)) tip = '마스크 꼭 챙기자! 😷';
-        else if (/맑|화창|해|볕/.test(summary)) tip = '맑은 날씨니까 기분 좋게 가자! ☀️';
-        else tip = '컨디션 잘 챙기고 다녀와!';
-      }
-      if (summary || tip) {
-        return {
-          has: true,
-          summary: summary || tip,
-          tipLine: (summary ? '오늘 날씨는 ' + summary + '. ' : '') + (tip || ''),
-          briefLine: (summary ? summary + '. ' : '') + (tip || '')
-        };
-      }
+      if (tempTxt) parts.push(tempTxt);
+      if (sky) parts.push(sky);
+      var line = parts.join(' · ');
+      if (!line) line = String(w.tip || w.text || w.message || w.line || '').trim();
+      if (line) return { has: true, summary: sky || line, shortLine: line };
     }
     var m = now().getMonth() + 1;
-    if (m === 12 || m <= 2) return { has: false, summary: '겨울 날씨', tipLine: '날씨가 많이 추우니 따뜻하게 입고 나가자! 🧣', briefLine: '추운 겨울날이에요. 따뜻하게 입고 가자 🧣' };
-    if (m >= 6 && m <= 8) return { has: false, summary: '여름 날씨', tipLine: '더운 날씨니까 물통 챙기고 시원하게 보내자! 🧊', briefLine: '더운 여름날이에요. 물통 챙기고 시원하게 보내자 🧊' };
-    return { has: false, summary: '좋은 날씨', tipLine: '날씨가 좋으니 기분 좋게 다녀와! ☀️', briefLine: '날씨가 좋아요. 기분 좋게 다녀와! ☀️' };
+    if (m === 12 || m <= 2) return { has: false, summary: '겨울 날씨', shortLine: '추운 겨울날 🧣' };
+    if (m >= 6 && m <= 8) return { has: false, summary: '여름 날씨', shortLine: '더운 여름날 🧊' };
+    return { has: false, summary: '좋은 날씨', shortLine: '좋은 날씨 ☀️' };
   }
 
-  /* 다정한 자동 인사 한 줄: 오늘 일정·특별 일정·날씨를 읽어 만든다 */
-  function briefGreetText() {
+  /* 다정한 자동 인사 (v27: 문장마다 줄바꿈 <br>) */
+  function briefGreetHTML() {
     var key = todayKey();
     var items = itemsToday();
     var specs = (state.specials || []).filter(function (sp) { return sp && sp.date === key; });
@@ -915,13 +904,13 @@
       var t = String(sp.title || '').trim();
       if (t && names.indexOf(t) < 0) names.push(t);
     });
-    if (!names.length) return '지훈아! 오늘은 신나는 쉬는 날이야❤️ 푹 쉬고 놀자!';
+    if (!names.length) return '지훈아!<br>오늘은 신나는 쉬는 날이야❤️<br>푹 쉬고 놀자!';
     var core;
     if (names.length === 1) core = names[0];
     else if (names.length === 2) core = names[0] + '랑 ' + names[1];
     else if (names.length === 3) core = names.join(', ');
     else core = names.slice(0, 3).join(', ') + ' 등';
-    return '지훈아! 오늘은 ' + core + (hasBatchim(core) ? '이' : '가') + ' 있는 날이야❤️ ' + weatherInfo().tipLine;
+    return '지훈아!<br>오늘은 ' + esc(core) + (hasBatchim(core) ? '이' : '가') + ' 있는 날이야❤️<br>' + esc(weatherInfo().shortLine);
   }
 
   /* 날씨 · 일정 요약 브리핑 (오늘 시간순 일정, 없으면 1줄 안내) */
@@ -947,7 +936,7 @@
     var note = schoolNote(key);
     var noteHTML = note ? '<div class="brief-note">🏫 ' + esc(note.text) + '</div>' : '';
     if (!rows.length) {
-      return noteHTML + '<div class="brief-empty">오늘은 학원 일정이 없어. 집에서 푹 쉬어요! 🏠</div>';
+      return noteHTML + '<div class="brief-empty">학원 일정 없음</div>';
     }
     var list = rows.map(function (r) {
       var it = r.it;
@@ -960,35 +949,6 @@
         '</div>';
     }).join('');
     return noteHTML + '<div class="brief-rows">' + list + '</div>';
-  }
-
-  /* 맨 위 응원 전광판 (흐르는 marquee) */
-  function marqueeLines() {
-    var list = (state.cheers || []).filter(function (c) { return c && String(c.text || '').trim(); });
-    if (!list.length) return ['💙 엄마가 지훈이를 항상 응원해! 오늘도 최고야, 사랑해!'];
-    var out = [], seen = {};
-    for (var i = 0; i < list.length && out.length < 4; i++) {
-      var c = list[i];
-      var line = '💌 ' + (c.author || '엄마') + ' · ' + String(c.text).trim();
-      if (seen[line]) continue;
-      seen[line] = true;
-      out.push(line);
-    }
-    return out;
-  }
-
-  function marqueeHTML() {
-    var lines = marqueeLines();
-    var seq = lines.map(function (l) { return '<span class="mq-item">' + esc(l) + '</span>'; }).join('<span class="mq-sep" aria-hidden="true">✦</span>');
-    var len = lines.join(' ').length;
-    var dur = Math.max(12, Math.min(42, Math.round(len * 0.42)));
-    return '<button class="mq-card" data-act="cheer-sheet" aria-label="응원 전광판 · 눌러서 응원 남기기">' +
-      '<span class="mq-tag">💌 응원</span>' +
-      '<span class="mq-view"><span class="mq-track" style="animation-duration:' + dur + 's">' +
-        '<span class="mq-seq">' + seq + '</span>' +
-        '<span class="mq-seq" aria-hidden="true">' + seq + '</span>' +
-      '</span></span>' +
-      '</button>';
   }
 
   function compactGaugeHTML() {
@@ -1005,30 +965,29 @@
       '</div>';
   }
 
-  /* 첫 블록(통합): 전광판 + 작은 날짜·인사말 + 오늘 모은 별 바 */
+  /* 첫 블록(통합): 작은 날짜·인사말 + 오늘 모은 별 바 (v27: 응원 전광판 제거) */
   function topBlockHTML() {
     var d = now();
     var dow = d.getDay();
     return '<div class="card v26-top">' +
-      marqueeHTML() +
       '<p class="v26-greet"><span class="v26-date">' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DAY_LONG[dow] + '</span>' +
       '<span class="v26-hi">' + esc(greeting()) + '</span></p>' +
       compactGaugeHTML() +
       '</div>';
   }
 
-  /* 둘째 블록: 아침 브리핑 + 오늘의 준비물 통합 */
+  /* 둘째 블록: 아침 브리핑 + 오늘의 준비물 통합 (v27: 준비물 없는 날은 준비물 섹션 통째로 숨김) */
   function briefCardHTML() {
     var w = weatherInfo();
-    var weatherLine = w.briefLine || w.tipLine;
+    var hasPreps = prepsToday().length > 0;
     return '<div class="card v26-brief">' +
-      '<p class="brief-greet">' + esc(briefGreetText()) + '</p>' +
+      '<p class="brief-greet">' + briefGreetHTML() + '</p>' +
       '<div class="brief-briefing">' +
-        '<p class="brief-weather"><span class="bw-emo" aria-hidden="true">🌤️</span><span><b>날씨</b> ' + esc(weatherLine) + '</span></p>' +
+        '<p class="brief-weather"><span class="bw-emo" aria-hidden="true">🌤️</span><span><b>날씨</b> ' + esc(w.shortLine) + '</span></p>' +
         briefingScheduleHTML() +
       '</div>' +
-      '<div class="brief-divider"></div>' +
-      '<div class="brief-prep">' + prepBodyHTML() + '</div>' +
+      (hasPreps ? '<div class="brief-divider"></div>' +
+        '<div class="brief-prep">' + prepBodyHTML() + '</div>' : '') +
       '</div>';
   }
 
@@ -1442,23 +1401,80 @@
     out.sort(function (a, b) { return (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0); });
     return out;
   }
-  function childAlertsHTML() {
+  /* v27: 새 소식 알림 띠 — 여러 건이어도 딱 1줄, 3초마다 부드럽게 교차(탭 시 항목별 동작 그대로) */
+  var ALERT_ROT_MS = 3000;
+  var alertRotTimer = null;
+  function childAlertItems() {
     var rs = (state.ruleSuggestions || []).filter(function (x) { return x && x.status === 'pending' && (!x.by || x.by === '지훈'); });
     var ideas = (state.ideas || []).filter(function (x) { return x && (x.status || 'new') === 'new' && (!x.author || x.author === '지훈'); });
     var reqs = (state.rewardRequests || []).filter(function (x) { return x && x.status === 'pending' && (!x.by || x.by === '지훈'); });
     var cheers = todayNewCheers();
-    if (!rs.length && !ideas.length && !reqs.length && !cheers.length) return '';
-    var out = '';
+    var out = [];
     if (cheers.length) {
       var c = cheers[0];
       var who = c.author || '엄마';
       var josa = who === '서연' ? '이' : '가';
-      out += '<button class="kid-alert is-cheer" data-act="alert-cheer"><span class="ka-txt">💌 ' + esc(who) + josa + ' 응원 메시지를 보냈어요!' + (cheers.length > 1 ? ' (' + cheers.length + '건)' : '') + '</span><span class="ka-arrow" aria-hidden="true">›</span></button>';
+      out.push({ act: 'alert-cheer', cls: 'is-cheer', text: '💌 ' + who + josa + ' 응원 메시지를 보냈어요!' + (cheers.length > 1 ? ' (' + cheers.length + '건)' : '') });
     }
-    if (rs.length) out += '<button class="kid-alert is-rule" data-act="alert-rules"><span class="ka-txt">🙋 지훈이가 규칙을 제안했어요! (' + rs.length + '건)</span><span class="ka-arrow" aria-hidden="true">›</span></button>';
-    if (ideas.length) out += '<button class="kid-alert is-idea" data-act="alert-ideas"><span class="ka-txt">💡 지훈이가 아이디어를 냈어요! (' + ideas.length + '건)</span><span class="ka-arrow" aria-hidden="true">›</span></button>';
-    if (reqs.length) out += '<button class="kid-alert is-req" data-act="alert-reqs"><span class="ka-txt">🎁 지훈이가 보상을 요청했어요! (' + reqs.length + '건)</span><span class="ka-arrow" aria-hidden="true">›</span></button>';
-    return '<div class="kid-alerts" id="kidAlerts">' + out + '</div>';
+    if (rs.length) out.push({ act: 'alert-rules', cls: 'is-rule', text: '🙋 지훈이가 규칙을 제안했어요! (' + rs.length + '건)' });
+    if (ideas.length) out.push({ act: 'alert-ideas', cls: 'is-idea', text: '💡 지훈이가 아이디어를 냈어요! (' + ideas.length + '건)' });
+    if (reqs.length) out.push({ act: 'alert-reqs', cls: 'is-req', text: '🎁 지훈이가 보상을 요청했어요! (' + reqs.length + '건)' });
+    return out;
+  }
+  function alertDotsInner(idx, total) {
+    var d = '';
+    for (var i = 0; i < total; i++) d += '<i' + (i === idx ? ' class="is-on"' : '') + '></i>';
+    return d;
+  }
+  function childAlertsHTML() {
+    var items = childAlertItems();
+    if (!items.length) { ui.alertIdx = 0; return ''; }
+    var idx = (ui.alertIdx || 0) % items.length;
+    ui.alertIdx = idx;
+    var it = items[idx];
+    return '<div class="kid-alerts" id="kidAlerts" data-count="' + items.length + '" data-idx="' + idx + '">' +
+      '<button class="kid-alert ' + it.cls + '" id="kidAlertBtn" data-act="' + it.act + '" aria-live="off" aria-label="새 소식 ' + (idx + 1) + '/' + items.length + ' · ' + esc(it.text) + '">' +
+        '<span class="ka-txt">' + esc(it.text) + '</span>' +
+        (items.length > 1 ? '<span class="ka-dots" aria-hidden="true">' + alertDotsInner(idx, items.length) + '</span>' : '') +
+        '<span class="ka-arrow" aria-hidden="true">›</span></button></div>';
+  }
+  function rotateAlertStrip() {
+    if (document.hidden || ui.view !== 'schedule') return;
+    if (document.querySelector('.sheet.is-open')) return;
+    var wrap = document.getElementById('kidAlerts');
+    var btn = document.getElementById('kidAlertBtn');
+    if (!wrap || !btn) return;
+    var items = childAlertItems();
+    if (items.length < 2) return;
+    if (wrap.getAttribute('data-count') !== String(items.length)) { render(); return; }
+    if (btn.classList.contains('is-swap-out')) return;
+    ui.alertIdx = ((ui.alertIdx || 0) + 1) % items.length;
+    btn.classList.add('is-swap-out');
+    clearTimeout(alertRotTimer);
+    alertRotTimer = setTimeout(function () {
+      var b = document.getElementById('kidAlertBtn');
+      var w = document.getElementById('kidAlerts');
+      if (!b || !w || ui.view !== 'schedule') return;
+      var list = childAlertItems();
+      if (!list.length) { render(); return; }
+      var j = (ui.alertIdx || 0) % list.length;
+      ui.alertIdx = j;
+      var it = list[j];
+      b.className = 'kid-alert ' + it.cls + ' is-swap-in';
+      b.setAttribute('data-act', it.act);
+      b.setAttribute('aria-label', '새 소식 ' + (j + 1) + '/' + list.length + ' · ' + it.text);
+      var txt = b.querySelector('.ka-txt');
+      if (txt) txt.textContent = it.text;
+      var dots = b.querySelector('.ka-dots');
+      if (dots) dots.innerHTML = alertDotsInner(j, list.length);
+      w.setAttribute('data-count', String(list.length));
+      w.setAttribute('data-idx', String(j));
+      clearTimeout(alertRotTimer);
+      alertRotTimer = setTimeout(function () {
+        var bb = document.getElementById('kidAlertBtn');
+        if (bb) bb.classList.remove('is-swap-in');
+      }, 320);
+    }, 170);
   }
   function scrollToId(id) {
     setTimeout(function () {
@@ -4066,6 +4082,8 @@
         render();
       }
     }, 60000);
+
+    setInterval(rotateAlertStrip, ALERT_ROT_MS); // v27: 새 소식 알림 띠 3초마다 1줄 교차
 
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) { render(); if (window.JiSync) window.JiSync.kick(); }

@@ -1,8 +1,8 @@
-/* 지훈이 하루 보드 · Service Worker (v26)
+/* 지훈이 하루 보드 · Service Worker (v27)
  * network-first: 항상 네트워크에서 먼저 받고, 오프라인일 때만 캐시를 씁니다.
  * Supabase 등 외부 요청은 캐시하지 않습니다.
  */
-var CACHE = 'jihoon-board-v26';
+var CACHE = 'jihoon-board-v27';
 var ASSETS = [
   './',
   './index.html',
