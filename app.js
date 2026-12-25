@@ -925,11 +925,15 @@
       if (clear) clearDays++;
       var cls = 'cal-cell' + (isToday ? ' is-today' : '') + (clear ? ' is-clear' : '') +
         (future ? ' is-future' : '') + (key === latest ? ' has-char' : '');
+      var spList = (state.specials || []).filter(function (sp) { return sp && sp.date === key; });
+      var hol = holidayLabel ? holidayLabel(key) : '';
+      var evLabel = spList.length ? spList[0].title.replace(/\s*\(.*?\)\s*/g, '').slice(0, 6) : (hol ? hol.replace('크리스마스', '성탄절').replace('새해 첫날', '새해').slice(0, 5) : '');
       cells += '<div class="' + cls + '" data-cal="' + key + '">' +
         (key === latest ? '<span class="cal-char" title="지훈이 말">' + JIHOON_CHAR_SVG + '</span>' : '') +
         (clear
           ? '<span class="cal-stamp" aria-label="올클리어 도장">✨</span><span class="cal-mini">' + d + '</span>'
           : '<span class="cal-num">' + d + '</span>') +
+        (evLabel ? '<span class="cal-ev' + (spList.length ? '' : ' is-hol') + '">' + esc(evLabel) + '</span>' : '') +
         (stars > 0 ? '<span class="cal-stars">★' + stars + '</span>' : '') +
         (isToday ? '<span class="cal-today">오늘</span>' : '') +
         '</div>';

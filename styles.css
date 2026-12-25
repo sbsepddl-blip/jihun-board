@@ -1009,6 +1009,8 @@ textarea.input { min-height: 76px; resize: vertical; }
 .cal-stamp { font-size: 22px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(251, 191, 36, .5)); }
 .cal-stars { font-size: 9.5px; font-weight: 900; color: var(--gold-deep); line-height: 1; white-space: nowrap; }
 .cal-today { position: absolute; top: 2px; right: 3px; padding: 0 5px; border-radius: 999px; background: var(--blue-500); color: #fff; font-size: 8.5px; font-weight: 900; line-height: 1.5; white-space: nowrap; }
+.cal-ev { font-size: 8.5px; line-height: 1.15; font-weight: 800; color: #1b65b8; background: #e3f0ff; border-radius: 5px; padding: 1px 3px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+.cal-ev.is-hol { color: #c0394b; background: #ffecef; }
 .cal-char { position: absolute; left: 50%; top: -19px; transform: translateX(-50%); width: 26px; height: 30px; z-index: 3; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(26, 71, 128, .18)); animation: charBob 1.8s ease-in-out infinite; }
 .cal-char svg { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
 @keyframes charBob { 0%, 100% { transform: translateX(-50%) translateY(0); } 50% { transform: translateX(-50%) translateY(-3px); } }
