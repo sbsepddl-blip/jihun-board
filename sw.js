@@ -1,7 +1,7 @@
 /* 지훈이 하루 보드 · Service Worker
  * 앱 파일은 캐시에서 먼저 열어(오프라인·저속망 대응) Supabase 통신은 캐시하지 않습니다.
  */
-var CACHE = 'jihoon-board-v4';
+var CACHE = 'jihoon-board-v5';
 var ASSETS = [
   './',
   './index.html',

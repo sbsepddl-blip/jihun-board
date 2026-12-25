@@ -10,7 +10,7 @@
   var STORE_KEY = 'jihoon-board-state-v2';
   var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   var DAY_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
-  var KIND_LABEL = { school: '학교', tkd: '태권도', soma: '소마', english: '영어과외', swim: '수영', other: '일정' };
+  var KIND_LABEL = { school: '학교', tkd: '태권도', soma: '소마', english: '영어학원', swim: '수영', other: '일정' };
 
   /* ─────────────────────────────────────────────
    * 1. 기본 데이터
@@ -26,22 +26,23 @@
       cardCost: 3,
       stars: { earned: 0, spent: 0 },
       homeworks: [
-        { id: 'hw-reading', title: '독서 15분', days: ALL_DAYS.slice(), once: false, date: '' },
-        { id: 'hw-write', title: '받아쓰기/수학 한 장', days: WEEKDAYS.slice(), once: false, date: '' },
-        { id: 'hw-note', title: '알림장 보여 주기', days: WEEKDAYS.slice(), once: false, date: '' },
-        { id: 'hw-bag', title: '가방 미리 챙기기', days: ALL_DAYS.slice(), once: false, date: '' }
+        { id: 'hw-calligraphy', title: '경필쓰기', days: ALL_DAYS.slice(), once: false, date: '' },
+        { id: 'hw-hanja', title: '한자', days: ALL_DAYS.slice(), once: false, date: '' },
+        { id: 'hw-english', title: '영어 (맥시마 앱)', days: ALL_DAYS.slice(), once: false, date: '' },
+        { id: 'hw-soma', title: '소마', days: ALL_DAYS.slice(), once: false, date: '' },
+        { id: 'hw-note', title: '학교 알림장 확인', days: WEEKDAYS.slice(), once: false, date: '' }
       ],
       missions: [
-        { id: 'ms-teeth', title: '양치 잘 하기', days: ALL_DAYS.slice(), once: false, date: '' },
-        { id: 'ms-tidy', title: '장난감 정리', days: ALL_DAYS.slice(), once: false, date: '' },
-        { id: 'ms-sleep', title: '일찍 자기', days: ALL_DAYS.slice(), once: false, date: '' }
+        { id: 'ms-vitamin', title: '아침 영양제', days: ALL_DAYS.slice(), once: false, date: '' },
+        { id: 'ms-bag-clothes', title: '귀가 후 가방·옷 정리', days: ALL_DAYS.slice(), once: false, date: '' },
+        { id: 'ms-desk', title: '책상 정리', days: ALL_DAYS.slice(), once: false, date: '' }
       ],
       preps: [
         { id: 'prep-pencil', title: '필통 · 알림장', when: 'school' },
         { id: 'prep-bottle', title: '물통', when: 'always' },
         { id: 'prep-tkd', title: '태권도복', when: 'tkd' },
         { id: 'prep-soma', title: '소마 간식', when: 'soma' },
-        { id: 'prep-english', title: '영어 책', when: 'english' }
+        { id: 'prep-english', title: '맥시마 영어 책', when: 'english' }
       ],
       rewards: [
         { id: 'rw-game', title: '게임 20분', cost: 10 },
@@ -49,12 +50,10 @@
       ],
       schedule: [
         { id: 'sc-school', kind: 'school', title: '신곡초등학교', place: '2학년 2반', days: WEEKDAYS.slice(), start: '08:20', end: '', back: '', memo: '8:20까지 등교', startDate: '', skipDates: [] },
-        { id: 'sc-tkd-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2], start: '16:00', end: '', back: '17:35', memo: '집에 17:35 도착', startDate: '', skipDates: [] },
-        { id: 'sc-tkd-b', kind: 'tkd', title: '태권도', place: '', days: [3, 5], start: '15:00', end: '', back: '16:40', memo: '집에 16:40 도착', startDate: '', skipDates: [] },
-        { id: 'sc-tkd-c', kind: 'tkd', title: '태권도', place: '', days: [4], start: '13:30', end: '', back: '', memo: '', startDate: '', skipDates: [] },
-        { id: 'sc-soma', kind: 'soma', title: '소마', place: '', days: [4], start: '15:00', end: '17:00', back: '', memo: '간식 챙기기 · 17:00 픽업', startDate: '', skipDates: [] },
-        { id: 'sc-english', kind: 'english', title: '영어과외', place: '', days: [1, 3], start: '19:00', end: '20:00', back: '', memo: '2027-01-04 시작 예정', startDate: '2027-01-04', skipDates: ['2026-12-28', '2026-12-30', '2027-01-01'] },
-        { id: 'sc-swim', kind: 'swim', title: '수영', place: '', days: [], start: '', end: '', back: '', memo: '3월부터 다시 시작해요', startDate: '', skipDates: [], restFrom: '2026-12-01', restTo: '2027-02-28' }
+        { id: 'sc-maxima', kind: 'english', title: '맥시마영어학원', place: '', days: WEEKDAYS.slice(), start: '14:00', end: '15:00', back: '', memo: '숙제 앱 따로 있음 · 1/4 시작', startDate: '2027-01-04', skipDates: [] },
+        { id: 'sc-tkd-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2, 3, 5], start: '15:30', end: '16:30', back: '', memo: '1/4부터 새 시간 (목요일 제외)', startDate: '2027-01-04', skipDates: [] },
+        { id: 'sc-soma', kind: 'soma', title: '소마', place: '', days: [4], start: '15:00', end: '17:00', back: '', memo: '간식 챙기기 · 17:00 픽업 (12/31 방학)', startDate: '', skipDates: ['2026-12-31'] },
+        { id: 'sc-swim', kind: 'swim', title: '수영', place: '', days: [2, 4], start: '18:00', end: '19:00', back: '', memo: '화·목 18:00~19:00', startDate: '2027-01-04', skipDates: [] }
       ],
       specials: [
         { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '풀배터리 검사', memo: '' },
@@ -73,7 +72,9 @@
         reopen: '2027-01-11'
       },
       cards: { owned: {}, draws: 0 },
-      ideas: [],
+      ideas: [
+        { id: 'idea-minigame', author: '엄마', text: '미니 게임 추가하기 (30분? 나중에 디벨롭)', status: 'new', createdAt: '2026-12-25' }
+      ],
       memos: [],
       shopHistory: [],
       logs: {},
