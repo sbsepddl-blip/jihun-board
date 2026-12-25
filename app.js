@@ -77,10 +77,10 @@
         { id: 'sc-swim', kind: 'swim', title: '수영', place: '', days: [2, 4], start: '18:00', end: '19:00', back: '', memo: '화·목 18:00~19:00', startDate: '2027-01-04', endDate: '', skipDates: [] }
       ],
       specials: [
-        { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '풀배터리 검사', memo: '' },
+        { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '병원', memo: '' },
         { id: 'sp-2', date: '2027-01-04', time: '12:30', title: '병원', memo: '' },
         { id: 'sp-3', date: '2027-01-06', time: '09:00~11:00', title: '독서캠프', memo: '' },
-        { id: 'sp-4', date: '2027-01-20', time: '11:30', title: '검사 결과 상담', memo: '' }
+        { id: 'sp-4', date: '2027-01-20', time: '11:30', title: '병원 상담', memo: '' }
       ],
       calendar: {
         holidays: [
