@@ -64,17 +64,17 @@
       rules: [],
       gameHistory: [],
       schedule: [
-        { id: 'sc-school', kind: 'school', title: '신곡초등학교', place: '2학년 2반', days: WEEKDAYS.slice(), start: '08:20', end: '', back: '', memo: '8:20까지 등교', startDate: '', endDate: '2026-12-30', skipDates: [] },
-        { id: 'sc-after-com', kind: 'other', title: '방과후 창의컴퓨터', place: '제1컴퓨터실 2층', days: [1], start: '09:00', end: '10:20', back: '', memo: '09:00까지 등교 → 돌봄 이동', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
-        { id: 'sc-after-robot', kind: 'other', title: '방과후 로봇&코딩', place: '제1컴퓨터실 2층', days: [2], start: '09:00', end: '10:20', back: '', memo: '09:00까지 등교 → 돌봄 이동', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
-        { id: 'sc-dolbom-mt', kind: 'other', title: '초등돌봄교실', place: '', days: [1, 2], start: '10:20', end: '14:00', back: '', memo: '방과후 끝나고 이동', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
-        { id: 'sc-dolbom-wtf', kind: 'other', title: '초등돌봄교실', place: '', days: [3, 4, 5], start: '09:00', end: '14:00', back: '', memo: '09:00까지 등교', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
-        { id: 'sc-tkd-old-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2], start: '16:00', end: '', back: '17:35', memo: '집에 17:35 도착', startDate: '', endDate: '2027-01-03', skipDates: [] },
-        { id: 'sc-tkd-old-b', kind: 'tkd', title: '태권도', place: '', days: [3, 5], start: '15:00', end: '', back: '16:40', memo: '집에 16:40 도착', startDate: '', endDate: '2027-01-03', skipDates: [] },
+        { id: 'sc-school', kind: 'school', title: '신곡초등학교', place: '2학년 2반', days: WEEKDAYS.slice(), start: '08:20', end: '', back: '', memo: '', startDate: '', endDate: '2026-12-30', skipDates: [] },
+        { id: 'sc-after-com', kind: 'other', title: '방과후 창의컴퓨터', place: '제1컴퓨터실 2층', days: [1], start: '09:00', end: '10:20', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
+        { id: 'sc-after-robot', kind: 'other', title: '방과후 로봇&코딩', place: '제1컴퓨터실 2층', days: [2], start: '09:00', end: '10:20', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
+        { id: 'sc-dolbom-mt', kind: 'other', title: '초등돌봄교실', place: '', days: [1, 2], start: '10:20', end: '14:00', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
+        { id: 'sc-dolbom-wtf', kind: 'other', title: '초등돌봄교실', place: '', days: [3, 4, 5], start: '09:00', end: '14:00', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
+        { id: 'sc-tkd-old-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2], start: '16:00', end: '', back: '17:35', memo: '', startDate: '', endDate: '2027-01-03', skipDates: [] },
+        { id: 'sc-tkd-old-b', kind: 'tkd', title: '태권도', place: '', days: [3, 5], start: '15:00', end: '', back: '16:40', memo: '', startDate: '', endDate: '2027-01-03', skipDates: [] },
         { id: 'sc-tkd-old-c', kind: 'tkd', title: '태권도', place: '', days: [4], start: '13:30', end: '', back: '', memo: '', startDate: '', endDate: '2027-01-03', skipDates: [] },
-        { id: 'sc-maxima', kind: 'english', title: '맥시마영어학원', place: '', days: WEEKDAYS.slice(), start: '14:00', end: '15:00', back: '', memo: '숙제 앱 따로 있음', startDate: '2027-01-04', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
+        { id: 'sc-maxima', kind: 'english', title: '맥시마영어학원', place: '', days: WEEKDAYS.slice(), start: '14:00', end: '15:00', back: '', memo: '', startDate: '2027-01-04', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
         { id: 'sc-tkd-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2, 3, 5], start: '15:30', end: '16:30', back: '', memo: '', startDate: '2027-01-04', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
-        { id: 'sc-soma', kind: 'soma', title: '소마', place: '', days: [4], start: '15:00', end: '17:00', back: '', memo: '간식 챙기기 · 17:00 픽업', startDate: '', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2026-12-31'] },
+        { id: 'sc-soma', kind: 'soma', title: '소마', place: '', days: [4], start: '15:00', end: '17:00', back: '', memo: '', startDate: '', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2026-12-31'] },
         { id: 'sc-swim', kind: 'swim', title: '수영', place: '', days: [2, 4], start: '18:00', end: '19:00', back: '', memo: '', startDate: '2027-01-04', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] }
       ],
       specials: [
@@ -843,14 +843,10 @@
     function ymd(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
     var weekTitle = offset === 0 ? '이번 주 시간표' : (offset === 1 ? '다음 주 시간표' : (offset === -1 ? '지난 주 시간표' : (kurz(ymd(monday)) + ' 주 시간표')));
     var rangeStr = kurz(ymd(monday)) + '~' + kurz(ymd(sunday));
-    var rest = (state.schedule || []).filter(function (s) {
-      return s.restFrom && s.restTo && ymd(sunday) >= s.restFrom && ymd(monday) <= s.restTo;
-    });
-    var restHTML = rest.map(function (s) {
-      var period = (s.restFrom && s.restTo) ? (kurz(s.restFrom) + '~' + kurz(s.restTo) + ' · ') : '';
-      return '<div class="rest-note"><span>🏊</span><span>' + esc(s.title) + ' · ' + esc(period + (s.memo || '휴원 중')) +
-        '</span><span class="badge badge-rest">휴원</span></div>';
-    }).join('');
+    var restHTML = '';
+    if (ymd(sunday) >= '2027-01-30' && ymd(monday) <= '2027-02-28') {
+      restHTML = '<div class="rest-note" style="background:#EEF6FF;border-color:#D5E9FF;color:#1D4ED8"><span>✈️</span><span>클락 한 달 살이 기간 (1/30~2/28)</span></div>';
+    }
     var rows = order.map(function (wd, idx) {
       var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
       var dayKey = ymd(d);
