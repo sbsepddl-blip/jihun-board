@@ -1,8 +1,10 @@
-/* 지훈이 하루 보드 · app.js (v34)
+/* 지훈이 하루 보드 · app.js (v35)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
  *
+ * v35 업그레이드:
+ *  - 일정 탭 상단에 숙제 탭과 똑같은 < 날짜 > 이동 바 추가 (그 날짜의 일정·준비물·브리핑·별 표시)
  * v8 업그레이드:
  *  - 일정 탭: '준비물' 소그룹 개편 + '한 달 모아보기' 별 보드 달력
  *  - 숙제 탭: '숙제 & 할일' (경필쓰기·소마·알림장 / 아침 영양제·정리·책상 / 집안일 돕기)
@@ -16,7 +18,7 @@
   'use strict';
 
   var CFG = window.JI_HOME_CONFIG || {};
-  var APP_VERSION = 'v34';
+  var APP_VERSION = 'v35';
   var STORE_KEY = 'jihoon-board-state-v2';
   var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   var DAY_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
@@ -139,6 +141,7 @@
     famDraft: '',
     game: null,
     hwDate: '',      /* v32: 숙제 & 할일 탭에서 보고 있는 날짜('' = 오늘) */
+    schDate: '',     /* v35: 일정 탭에서 보고 있는 날짜('' = 오늘) */
     ruleQuick: false, /* v32: 미션 탭 별 규칙 — 한 줄 규칙 제안 입력칸 펼침 */
     giftFrom: '엄마'  /* v32: 별 선물 보낸 사람 기본값 */
   };
@@ -335,7 +338,7 @@
   }
   function schoolNote(key) {
     var hol = holidayLabel(key);
-    if (hol) return { label: '휴일', text: '오늘은 학교 쉬는 날 · ' + hol };
+    if (hol) return { label: '휴일', text: '학교 쉬는 날 · ' + hol };
     var vac = vacationOn(key);
     if (vac) {
       var reopen = state.calendar.reopen ? ' · 개학 ' + kurz(state.calendar.reopen) : '';
@@ -376,6 +379,7 @@
       return am - bm;
     });
   }
+  function itemsForKey(key) { var k = validDayKey(key) || todayKey(); return schFor(k, parseYmd(k).getDay()); }
   function itemsToday() { return schFor(todayKey(), now().getDay()); }
   function todayKinds() {
     var k = {};
@@ -431,6 +435,10 @@
 
   /* v32: 숙제 & 할일 탭 날짜 이동 — 보는 날짜('' = 오늘) */
   function hwViewKey() { return validDayKey(ui.hwDate) || todayKey(); }
+  /* v35: 일정 탭 날짜 이동 — 보는 날짜('' = 오늘) */
+  function schViewKey() { return validDayKey(ui.schDate) || todayKey(); }
+  function prepViewKey() { return ui.view === 'schedule' ? schViewKey() : todayKey(); }
+  function dayDiff(key) { return Math.round((parseYmd(key) - parseYmd(todayKey())) / 86400000); }
   function shiftDayKey(key, delta) {
     var d = parseYmd(key);
     d.setDate(d.getDate() + delta);
@@ -481,29 +489,34 @@
     return hwLeftToday() === 0;
   }
   /* v32: 오늘 받은 선물 별 + 승인된 추가 포인트 별 — 오늘 모은 별 목표치에 함께 포함 */
-  function bonusStarsToday() {
-    var tk = todayKey(), s = 0;
+  /* v35: 임의 날짜에 받은 보너스 별(별 선물 + 추가 포인트) */
+  function bonusStarsOn(key) {
+    var k = validDayKey(key) || todayKey(), s = 0;
     (state.starGifts || []).forEach(function (g) {
       if (!g) return;
       var d = g.date || String(g.createdAt || '').slice(0, 10);
-      if (d === tk) s += Math.max(0, parseInt(g.stars, 10) || 0);
+      if (d === k) s += Math.max(0, parseInt(g.stars, 10) || 0);
     });
-    var log = state.logs && state.logs[tk];
+    var log = state.logs && state.logs[k];
     if (log && log.extraPoints) {
-      Object.keys(log.extraPoints).forEach(function (k) { s += Math.max(0, parseInt(log.extraPoints[k], 10) || 0); });
+      Object.keys(log.extraPoints).forEach(function (x) { s += Math.max(0, parseInt(log.extraPoints[x], 10) || 0); });
     }
     return s;
   }
-  function todayPossible(extraStars) {
-    var log = dayLog(todayKey(), false);
-    var hwN = homeworkToday().filter(function (h) { return !isHwSkipped(log, h.id); }).length;
-    var msN = missionsToday().length;
-    var prepN = prepsToday().filter(function (p) { return !isPrepSkipped(log, p.id); }).length;
+  function bonusStarsToday() { return bonusStarsOn(todayKey()); }
+  /* v35: 임의 날짜에 모을 수 있는 별 최대치 */
+  function possibleFor(key, extraStars) {
+    var k = validDayKey(key) || todayKey();
+    var log = dayLog(k, false);
+    var hwN = homeworkFor(k).filter(function (h) { return !isHwSkipped(log, h.id); }).length;
+    var msN = missionsFor(k).length;
+    var prepN = prepsFor(k).filter(function (p) { return !isPrepSkipped(log, p.id); }).length;
     var prepBonus = prepN ? 1 : 0;
     var clearBonus = (hwN + msN + prepN) ? 1 : 0;
     var chN = (state.chores || []).reduce(function (s, c) { return s + Math.max(1, parseInt(c.stars, 10) || 1); }, 0);
     return hwN + msN + prepBonus + clearBonus + chN + (extraStars || 0);
   }
+  function todayPossible(extraStars) { return possibleFor(todayKey(), extraStars); }
   function logHasActivity(log) {
     if (!log) return false;
     if ((log.stars || 0) > 0) return true;
@@ -801,10 +814,13 @@
       }).join('') + '</div></div>';
   }
 
-  /* ── 준비물 (v8: 소그룹 개편 · v26: 브리핑 카드 안으로 통합 · v30: 항목별 스킵 버튼) ── */
-  function prepBodyHTML() {
-    var allList = prepsToday();
-    var log = dayLog(todayKey(), false);
+  /* ── 준비물 (v8: 소그룹 개편 · v26: 브리핑 카드 안으로 통합 · v30: 항목별 스킵 버튼 · v35: 날짜별) ── */
+  function prepBodyHTML(key) {
+    var k = validDayKey(key) || todayKey();
+    var isToday = k === todayKey();
+    var dayWord = isToday ? '오늘' : kurz(k);
+    var allList = prepsFor(k);
+    var log = dayLog(k, false);
     var skipList = allList.filter(function (p) { return isPrepSkipped(log, p.id); });
     var list = allList.filter(function (p) { return !isPrepSkipped(log, p.id); });
     var done = list.filter(function (p) { return log.prep[p.id]; }).length;
@@ -820,7 +836,7 @@
         '<span class="check-box">' + ICON.check + '</span>' +
         '<span class="check-text"><span class="check-title">' + esc(p.title) + '</span>' +
         '<span class="check-sub">' + esc(sub) + '</span></span></button>' +
-        (on ? '' : '<button class="skip-btn" data-act="prep-skip" data-id="' + esc(p.id) + '" aria-label="' + esc(p.title) + ' 오늘은 건너뛰기">스킵</button>') +
+        (on ? '' : '<button class="skip-btn" data-act="prep-skip" data-id="' + esc(p.id) + '" aria-label="' + esc(p.title) + ' ' + (isToday ? '오늘은' : '이 날은') + ' 건너뛰기">스킵</button>') +
         '</div>';
     }
     function groupHTML(emoji, title, items, subFn) {
@@ -842,11 +858,11 @@
         return '<button class="skipped-chip" data-act="prep-unskip" data-id="' + esc(p.id) + '" aria-label="' + esc(p.title) + ' 스킵 되돌리기">' + esc(p.title) + ' · 되돌리기 ↩</button>';
       }).join('') + '</div>' : '';
 
-    return '<div class="card-head"><h2 class="card-title"><span class="emo">🎒</span>오늘의 준비물</h2>' +
+    return '<div class="card-head"><h2 class="card-title"><span class="emo">🎒</span>' + (isToday ? '오늘의 준비물' : esc(dayWord) + ' 준비물') + '</h2>' +
       (list.length ? '<span class="card-sub">' + done + ' / ' + list.length + '</span>' : '') + '</div>' +
       (all ? '<div class="allclear" style="padding:14px;margin-bottom:12px"><h3 style="font-size:18px">스스로 준비 완료! 멋져요 👍</h3>' +
         '<p>' + (log.prepBonus ? '보너스 별도 받았어요 ⭐' : '') + '</p></div>' : '') +
-      (list.length ? groups : (allList.length ? '<p class="brief-empty prep-empty">오늘 준비물은 모두 스킵했어요</p>' : '<p class="brief-empty prep-empty">준비물 없음</p>')) +
+      (list.length ? groups : (allList.length ? '<p class="brief-empty prep-empty">' + dayWord + ' 준비물은 모두 스킵했어요</p>' : '<p class="brief-empty prep-empty">' + (isToday ? '오늘 준비물 없음' : '이 날 준비물 없음') + '</p>')) +
       skippedHTML +
       (list.length ? '<p class="hint" style="margin-top:8px">다 챙기면 보너스 별 +1 ⭐ (하루 한 번)</p>' : '');
   }
@@ -972,11 +988,13 @@
     return pool[seed % pool.length];
   }
 
-  /* 다정한 자동 인사 (v27: 문장마다 줄바꿈 <br>, v31: 쉬는 날엔 날씨 맞춤 놀이 제안) */
-  function briefGreetHTML() {
-    var key = todayKey();
-    var items = itemsToday();
-    var specs = (state.specials || []).filter(function (sp) { return sp && sp.date === key; });
+  /* 다정한 자동 인사 (v27: 문장마다 줄바꿈 <br>, v31: 쉬는 날엔 날씨 맞춤 놀이 제안 · v35: 날짜 인자) */
+  function briefGreetHTML(key) {
+    var k = validDayKey(key) || todayKey();
+    var isToday = k === todayKey();
+    var diff = dayDiff(k);
+    var items = isToday ? itemsToday() : itemsForKey(k);
+    var specs = (state.specials || []).filter(function (sp) { return sp && sp.date === k; });
     var names = [];
     var hasSchool = items.some(function (it) { return it.kind === 'school'; });
     if (hasSchool) names.push('학교');
@@ -989,24 +1007,33 @@
       var t = String(sp.title || '').trim();
       if (t && names.indexOf(t) < 0) names.push(t);
     });
-    if (!names.length) return '지훈아!<br>오늘은 신나는 쉬는 날이야❤️<br>' + esc(restPlayLine());
+    /* 오늘 아님: '내일은' / '어제는' / '12/31엔' */
+    var dayWord = diff === 0 ? '오늘은' : (diff === -1 ? '어제는' : (diff === 1 ? '내일은' : esc(kurz(k)) + '엔'));
+    if (!names.length) {
+      if (isToday) return '지훈아!<br>오늘은 신나는 쉬는 날이야❤️<br>' + esc(restPlayLine());
+      return '지훈아!<br>' + dayWord + ' 신나는 쉬는 ' + (diff === -1 ? '날이었어❤️' : '날이야❤️');
+    }
     var core;
     if (names.length === 1) core = names[0];
     else if (names.length === 2) core = names[0] + '랑 ' + names[1];
     else if (names.length === 3) core = names.join(', ');
     else core = names.slice(0, 3).join(', ') + ' 등';
+    if (!isToday) return '지훈아!<br>' + dayWord + ' ' + esc(core) + (hasBatchim(core) ? '이' : '가') + (diff === -1 ? ' 있는 날이었어❤️' : ' 있는 날이야❤️');
     return '지훈아!<br>오늘은 ' + esc(core) + (hasBatchim(core) ? '이' : '가') + ' 있는 날이야❤️<br>' + esc(weatherInfo().shortLine);
   }
 
-  /* 날씨 · 일정 요약 브리핑 (오늘 시간순 일정, 없으면 1줄 안내) */
-  function briefingScheduleHTML() {
-    var key = todayKey();
-    var rows = itemsWithState().slice();
-    var specs = (state.specials || []).filter(function (sp) { return sp && sp.date === key; });
+  /* 날씨 · 일정 요약 브리핑 (그 날짜의 시간순 일정, 없으면 1줄 안내) — v35: 날짜 인자 */
+  function briefingScheduleHTML(key) {
+    var k = validDayKey(key) || todayKey();
+    var isToday = k === todayKey();
+    var rows = isToday
+      ? itemsWithState().slice()
+      : itemsForKey(k).map(function (it) { return { it: it, cls: '', badge: '' }; });
+    var specs = (state.specials || []).filter(function (sp) { return sp && sp.date === k; });
     specs.forEach(function (sp) {
       var st = (sp.time || '').match(/\d{1,2}:\d{2}/);
       rows.push({
-        it: { title: sp.title, start: st ? st[0] : (sp.time || '오늘'), end: '', place: '', memo: sp.memo || '' },
+        it: { title: sp.title, start: st ? st[0] : (sp.time || (isToday ? '오늘' : '종일')), end: '', place: '', memo: sp.memo || '' },
         cls: ' is-special',
         badge: '<span class="badge badge-spec">행사</span>'
       });
@@ -1036,50 +1063,67 @@
     return noteHTML + '<div class="brief-rows">' + list + '</div>';
   }
 
-  function compactGaugeHTML() {
-    var log = dayLog(todayKey(), false);
-    var possible = todayPossible(bonusStarsToday());
+  function compactGaugeHTML(key) {
+    var k = validDayKey(key) || todayKey();
+    var isToday = k === todayKey();
+    var log = dayLog(k, false);
+    var possible = possibleFor(k, bonusStarsOn(k));
     var earned = log.stars || 0;
     if (possible < earned) possible = earned;
     var pct = possible ? Math.min(100, Math.round(earned / possible * 100)) : 0;
     var gold = possible > 0 && earned >= possible;
     return '<div class="star-gauge v26-gauge">' +
-      '<div class="gauge-top"><span class="gauge-label">오늘 모은 별</span>' +
+      '<div class="gauge-top"><span class="gauge-label">' + (isToday ? '오늘 모은 별' : esc(kurz(k)) + ' 모은 별') + '</span>' +
       '<span class="gauge-value">★ ' + earned + ' / ' + possible + '</span></div>' +
       '<div class="gauge-track"><div class="gauge-fill' + (gold ? ' is-gold' : '') + '" style="width:' + pct + '%"></div></div>' +
       '</div>';
   }
 
-  /* 첫 블록(통합): 작은 날짜·인사말 + 오늘 모은 별 바 (v27: 응원 전광판 제거) */
-  function topBlockHTML() {
-    var d = now();
+  /* v35: 오늘이 아닌 날의 인사 한 줄 */
+  function dayGreeting(key) {
+    var diff = dayDiff(key);
+    if (diff === -1) return '지훈아, 어제 하루 어땠어? 🌙';
+    if (diff === 1) return '지훈아, 내일 일정을 미리 보자! ✨';
+    if (diff < 0) return '지훈아, ' + kurz(key) + ' 그날 일정이야 ✨';
+    return '지훈아, ' + kurz(key) + ' 일정을 미리 보는 중! ✨';
+  }
+
+  /* 첫 블록(통합): 작은 날짜·인사말 + 모은 별 바 (v27: 응원 전광판 제거 · v35: 날짜 인자) */
+  function topBlockHTML(key) {
+    var k = validDayKey(key) || todayKey();
+    var isToday = k === todayKey();
+    var d = parseYmd(k);
     var dow = d.getDay();
     return '<div class="card v26-top">' +
       '<p class="v26-greet"><span class="v26-date">' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DAY_LONG[dow] + '</span>' +
-      '<span class="v26-hi">' + esc(greeting()) + '</span></p>' +
-      compactGaugeHTML() +
+      '<span class="v26-hi">' + esc(isToday ? greeting() : dayGreeting(k)) + '</span></p>' +
+      compactGaugeHTML(k) +
       '</div>';
   }
 
-  /* 둘째 블록: 아침 브리핑 + 오늘의 준비물 통합 (v28: 일정·준비물 블록은 빈 날에도 항상 표시) */
-  function briefCardHTML() {
+  /* 둘째 블록: 아침 브리핑 + 준비물 통합 (v28: 일정·준비물 블록은 빈 날에도 항상 표시 · v35: 날짜별) */
+  function briefCardHTML(key) {
+    var k = validDayKey(key) || todayKey();
+    var isToday = k === todayKey();
     var w = weatherInfo();
     return '<div class="card v26-brief">' +
-      '<p class="brief-greet">' + briefGreetHTML() + '</p>' +
+      '<p class="brief-greet">' + briefGreetHTML(k) + '</p>' +
       '<div class="brief-briefing">' +
-        '<p class="brief-weather"><span class="bw-emo" aria-hidden="true">🌤️</span><span><b>날씨</b> ' + esc(w.shortLine) + '</span></p>' +
-        briefingScheduleHTML() +
+        (isToday ? '<p class="brief-weather"><span class="bw-emo" aria-hidden="true">🌤️</span><span><b>날씨</b> ' + esc(w.shortLine) + '</span></p>' : '') +
+        briefingScheduleHTML(k) +
       '</div>' +
       '<div class="brief-divider"></div>' +
-      '<div class="brief-prep">' + prepBodyHTML() + '</div>' +
+      '<div class="brief-prep">' + prepBodyHTML(k) + '</div>' +
       '</div>';
   }
 
   /* 셋째 블록: 별 보드 달력 (컴팩트 · 메인에 기본 펼침) */
-  function calPickOfMonth(mk) {
+  function calPickOfMonth(mk, viewKey) {
     var p = String(mk).split('-');
     var prefix = p[0] + '-' + pad2(parseInt(p[1], 10)) + '-';
     if (ui.calPick && ui.calPick.indexOf(prefix) === 0) return ui.calPick;
+    var vk = validDayKey(viewKey) || todayKey();
+    if (vk.indexOf(prefix) === 0) return vk;
     if (mk === calMonthInit()) return todayKey();
     return '';
   }
@@ -1111,7 +1155,7 @@
     return '<div class="cal-detail" data-pick="' + key + '">' + top + body + '</div>';
   }
 
-  function compactCalendarHTML() {
+  function compactCalendarHTML(viewKey) {
     var today = todayKey();
     var mk = ui.calMonth || calMonthInit();
     var parts = mk.split('-');
@@ -1120,7 +1164,7 @@
     var startWd = first.getDay();
     var daysIn = new Date(y, m, 0).getDate();
     var latest = latestRecordDay();
-    var pick = calPickOfMonth(mk);
+    var pick = calPickOfMonth(mk, viewKey);
     var monthStars = 0, clearDays = 0;
     var cells = '';
     for (var b = 0; b < startWd; b++) cells += '<span class="cm-cell is-blank" aria-hidden="true"></span>';
@@ -1478,7 +1522,10 @@
   }
 
   function viewSchedule() {
-    return topBlockHTML() + childAlertsHTML() + briefCardHTML() + compactCalendarHTML() + familyBoardHTML();
+    var key = schViewKey();
+    var isToday = key === todayKey();
+    return schDayNavHTML(key) + topBlockHTML(key) + (isToday ? childAlertsHTML() : '') + briefCardHTML(key) +
+      compactCalendarHTML(key) + familyBoardHTML();
   }
 
   /* ─────────────────────────────────────────────
@@ -1668,23 +1715,26 @@
       '<span class="done-toggle-arrow">' + (open ? '접기 ▲' : '펼치기 ▼') + '</span></button>' + listHTML;
   }
 
-  /* v32: 숙제 & 할일 탭 날짜 이동 바 — [ ‹ ]  12월 26일 (토) · 오늘  [ › ]  (+ 오늘로) */
-  function hwDayNavHTML(key) {
+  /* v32: 날짜 이동 바 — [ ‹ ]  12월 26일 (토) · 오늘  [ › ]  (+ 오늘로)
+   * v35: 숙제(hw)·일정(sch) 탭이 같은 마크업/CSS를 그대로 씁니다 */
+  function dayNavHTML(prefix, key) {
     var today = todayKey();
     var d = parseYmd(key);
-    var diff = Math.round((parseYmd(key) - parseYmd(today)) / 86400000);
+    var diff = dayDiff(key);
     var dateLbl = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DAY_NAMES[d.getDay()] + ')';
     var rel = diff === 0 ? '오늘' : diff === -1 ? '어제' : diff === 1 ? '내일' : (diff < 0 ? Math.abs(diff) + '일 전' : diff + '일 후');
-    return '<div class="daynav" id="hwDayNav" role="group" aria-label="날짜 이동">' +
-      '<button class="daynav-arrow" data-act="hw-day-prev" aria-label="이전 날짜">‹</button>' +
+    return '<div class="daynav" id="' + prefix + 'DayNav" role="group" aria-label="날짜 이동">' +
+      '<button class="daynav-arrow" data-act="' + prefix + '-day-prev" aria-label="이전 날짜">‹</button>' +
       '<div class="daynav-mid">' +
-        '<span class="daynav-date" id="hwDayDate">' + esc(dateLbl) + '</span>' +
+        '<span class="daynav-date" id="' + prefix + 'DayDate">' + esc(dateLbl) + '</span>' +
         '<span class="daynav-rel' + (diff === 0 ? ' is-today' : '') + '">' + esc(rel) + '</span>' +
-        (diff !== 0 ? '<button class="daynav-today" data-act="hw-day-today">오늘로</button>' : '') +
+        (diff !== 0 ? '<button class="daynav-today" data-act="' + prefix + '-day-today">오늘로</button>' : '') +
       '</div>' +
-      '<button class="daynav-arrow" data-act="hw-day-next" aria-label="다음 날짜">›</button>' +
+      '<button class="daynav-arrow" data-act="' + prefix + '-day-next" aria-label="다음 날짜">›</button>' +
     '</div>';
   }
+  function hwDayNavHTML(key) { return dayNavHTML('hw', key); }
+  function schDayNavHTML(key) { return dayNavHTML('sch', key); }
 
   function viewHomework() {
     var key = hwViewKey();
@@ -1927,7 +1977,8 @@
   }
 
   function togglePrep(id, el) {
-    var key = todayKey();
+    var key = prepViewKey();
+    var isToday = key === todayKey();
     var log = dayLog(key, true);
     if (log.prep[id]) {
       delete log.prep[id];
@@ -1937,35 +1988,36 @@
     }
     log.prep[id] = true;
     if (log.prepSkipped && log.prepSkipped[id]) delete log.prepSkipped[id];
-    var list = prepsToday().filter(function (p) { return !isPrepSkipped(log, p.id); });
+    var list = prepsFor(key).filter(function (p) { return !isPrepSkipped(log, p.id); });
     var all = list.length > 0 && list.every(function (p) { return log.prep[p.id]; });
     var gained = 0;
-    if (all && !log.prepBonus) { log.prepBonus = true; addStars(1); gained += 1; }
-    var cleared = checkAllClear();
+    if (all && !log.prepBonus) { log.prepBonus = true; addStars(1, key); gained += 1; }
+    var cleared = checkAllClear(key);
     if (cleared) gained += 1;
     save(); render();
     if (cleared) {
       confetti(window.innerWidth / 2, window.innerHeight * 0.35, 36);
-      toast('하루 올클리어! 🎉 보너스 별 +' + gained + ' ⭐', true);
+      toast((isToday ? '하루' : '이 날') + ' 올클리어! 🎉 보너스 별 +' + gained + ' ⭐', true);
     } else if (all) {
       confetti(window.innerWidth / 2, window.innerHeight * 0.4, 30);
-      toast('준비물 완벽! 보너스 별 +1 ⭐', true);
+      toast((isToday ? '준비물 완벽!' : '이 날 준비물 완벽!') + ' 보너스 별 +' + gained + ' ⭐', true);
     } else {
       burstFrom(el || document.querySelector('[data-act="prep"][data-id="' + id + '"]'));
       toast('준비물 체크!');
     }
   }
 
-  /* v30: 준비물 오늘만 건너뛰기 (별 추가·차감 없음, 남은 개수에서 제외) */
+  /* v30: 준비물 오늘만 건너뛰기 (별 추가·차감 없음, 남은 개수에서 제외) — v35: 보는 날짜 기준 */
   function skipPrep(id) {
-    var log = dayLog(todayKey(), true);
+    var key = prepViewKey();
+    var log = dayLog(key, true);
     if (log.prep[id]) { toast('이미 챙긴 준비물이에요'); return; }
     log.prepSkipped[id] = true;
     save(); render();
-    toast('오늘은 이 준비물 건너뛰어요 · 별 변화 없음');
+    toast((key === todayKey() ? '오늘은' : '이 날은') + ' 이 준비물 건너뛰어요 · 별 변화 없음');
   }
   function unskipPrep(id) {
-    var log = dayLog(todayKey(), true);
+    var log = dayLog(prepViewKey(), true);
     if (log.prepSkipped) delete log.prepSkipped[id];
     save(); render();
     toast('준비물 스킵을 되돌렸어요');
@@ -4706,6 +4758,8 @@
         ui.msDoneOpen = false;
         ui.game = null;
         ui.hwDate = ''; /* v32: 탭을 옭길 때마다 숙제 탭은 오늘로 */
+        ui.schDate = ''; /* v35: 일정 탭도 탭을 옭길 때마다 오늘로 */
+        ui.calPick = '';
         ui.ruleQuick = false;
         if (ui.view === 'calendar') ui.calMonth = calMonthInit();
         render();
@@ -4726,6 +4780,10 @@
       case 'hw-day-prev': ui.hwDate = shiftDayKey(hwViewKey(), -1); render(); break;
       case 'hw-day-next': ui.hwDate = shiftDayKey(hwViewKey(), 1); render(); break;
       case 'hw-day-today': ui.hwDate = ''; render(); break;
+      /* v35: 일정 탭 날짜 이동 */
+      case 'sch-day-prev': ui.schDate = shiftDayKey(schViewKey(), -1); ui.calPick = ''; render(); break;
+      case 'sch-day-next': ui.schDate = shiftDayKey(schViewKey(), 1); ui.calPick = ''; render(); break;
+      case 'sch-day-today': ui.schDate = ''; ui.calPick = ''; render(); break;
       /* v32: 추가 포인트 직접 요청 */
       case 'ep-add': addExtraPointRequest(); break;
       case 'ep-chip':
@@ -4860,7 +4918,14 @@
       case 'cal-prev': ui.calMonth = shiftMonth(ui.calMonth, -1); ui.calPick = ''; render(); break;
       case 'cal-next': ui.calMonth = shiftMonth(ui.calMonth, 1); ui.calPick = ''; render(); break;
       case 'cal-today': ui.calMonth = calMonthInit(); ui.calPick = ''; render(); break;
-      case 'cal-pick': ui.calPick = el.getAttribute('data-cal') || ''; render(); break;
+      case 'cal-pick': {
+        var picked = el.getAttribute('data-cal') || '';
+        ui.calPick = picked;
+        /* v35: 일정 탭에서 달력 날짜를 누르면 그 날짜로 같이 이동 */
+        if (ui.view === 'schedule' && validDayKey(picked)) ui.schDate = picked === todayKey() ? '' : picked;
+        render();
+        break;
+      }
       case 'fam-author':
         ui.famAuthor = el.getAttribute('data-author') || '지훈';
         render();
