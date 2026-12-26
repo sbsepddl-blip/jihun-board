@@ -1,4 +1,4 @@
-/* 지훈이 하루 보드 · app.js (v31)
+/* 지훈이 하루 보드 · app.js (v32)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
@@ -61,6 +61,8 @@
       ],
       rewardRequests: [],
       ruleSuggestions: [],
+      /* v32: 엄마·아빠가 응원/선물로 보낸 별 기록 { id, from:'엄마'|'아빠', stars, text, createdAt, date } */
+      starGifts: [],
       rules: [],
       gameHistory: [],
       schedule: [
@@ -127,7 +129,10 @@
     calPick: '',
     famAuthor: '지훈',
     famDraft: '',
-    game: null
+    game: null,
+    hwDate: '',      /* v32: 숙제 & 할일 탭에서 보고 있는 날짜('' = 오늘) */
+    ruleQuick: false, /* v32: 미션 탭 별 규칙 — 한 줄 규칙 제안 입력칸 펼침 */
+    giftFrom: '엄마'  /* v32: 별 선물 보낸 사람 기본값 */
   };
 
   function now() {
@@ -194,19 +199,21 @@
   function isHwSkipped(log, id) { return !!(log && log.hwSkipped && log.hwSkipped[id]); }
   function isPrepSkipped(log, id) { return !!(log && log.prepSkipped && log.prepSkipped[id]); }
   function starBalance() { return Math.max(0, (state.stars.earned || 0) - (state.stars.spent || 0)); }
-  function addStars(n) {
+  /* v32: 날짜 이동 — 보너스 별을 그 날짜의 log.stars에 쌓기 위해 날짜 키를 받는다 */
+  function validDayKey(k) { return (typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k)) ? k : ''; }
+  function addStars(n, forDay) {
     state.stars.earned = (state.stars.earned || 0) + n;
     if (n > 0) {
-      var log = dayLog(todayKey(), true);
+      var log = dayLog(validDayKey(forDay) || todayKey(), true);
       log.stars = (log.stars || 0) + n;
     }
   }
   function takeStars(n) {
     state.stars.spent = (state.stars.spent || 0) + n;
   }
-  function unearn(n) {
+  function unearn(n, forDay) {
     state.stars.earned = Math.max(0, (state.stars.earned || 0) - n);
-    var log = dayLog(todayKey(), true);
+    var log = dayLog(validDayKey(forDay) || todayKey(), true);
     log.stars = Math.max(0, (log.stars || 0) - n);
   }
 
@@ -261,7 +268,7 @@
     }
   }
   function sanitize() {
-    ['homeworks', 'missions', 'chores', 'preps', 'rewards', 'schedule', 'specials', 'ideas', 'memos', 'shopHistory', 'rewardRequests', 'ruleSuggestions', 'rules', 'gameHistory'].forEach(function (k) {
+    ['homeworks', 'missions', 'chores', 'preps', 'rewards', 'schedule', 'specials', 'ideas', 'memos', 'shopHistory', 'rewardRequests', 'ruleSuggestions', 'rules', 'gameHistory', 'starGifts'].forEach(function (k) {
       if (!Array.isArray(state[k])) state[k] = [];
     });
     (state.chores || []).forEach(function (c) {
@@ -410,6 +417,14 @@
     return Math.round((b - a) / 86400000);
   }
 
+  /* v32: 숙제 & 할일 탭 날짜 이동 — 보는 날짜('' = 오늘) */
+  function hwViewKey() { return validDayKey(ui.hwDate) || todayKey(); }
+  function shiftDayKey(key, delta) {
+    var d = parseYmd(key);
+    d.setDate(d.getDate() + delta);
+    return ymd(d);
+  }
+
   /* ─────────────────────────────────────────────
    * 5. 하루 목표 · 올클리어 계산
    * ───────────────────────────────────────────── */
@@ -432,23 +447,40 @@
     if (log && log.allClearBonus) return true;
     return dayAllDone(key);
   }
-  function checkAllClear() {
-    var key = todayKey();
+  function checkAllClear(forDay) {
+    var key = validDayKey(forDay) || todayKey();
     var log = dayLog(key, true);
     if (log.allClearBonus) return false;
     if (!dayAllDone(key)) return false;
     log.allClearBonus = true;
     log.allClearAt = new Date().toISOString();
-    addStars(1);
+    addStars(1, key);
     return true;
   }
+  function hwLeftFor(key) {
+    var log = dayLog(key || todayKey(), false);
+    return homeworkFor(key || todayKey()).filter(function (h) { return !log.hw[h.id] && !isHwSkipped(log, h.id); }).length;
+  }
   function hwLeftToday() {
-    var log = dayLog(todayKey(), false);
-    return homeworkToday().filter(function (h) { return !log.hw[h.id] && !isHwSkipped(log, h.id); }).length;
+    return hwLeftFor(todayKey());
   }
   function gameOpen() {
     if (!state.gameLock) return true;
     return hwLeftToday() === 0;
+  }
+  /* v32: 오늘 받은 선물 별 + 승인된 추가 포인트 별 — 오늘 모은 별 목표치에 함께 포함 */
+  function bonusStarsToday() {
+    var tk = todayKey(), s = 0;
+    (state.starGifts || []).forEach(function (g) {
+      if (!g) return;
+      var d = g.date || String(g.createdAt || '').slice(0, 10);
+      if (d === tk) s += Math.max(0, parseInt(g.stars, 10) || 0);
+    });
+    var log = state.logs && state.logs[tk];
+    if (log && log.extraPoints) {
+      Object.keys(log.extraPoints).forEach(function (k) { s += Math.max(0, parseInt(log.extraPoints[k], 10) || 0); });
+    }
+    return s;
   }
   function todayPossible(extraStars) {
     var log = dayLog(todayKey(), false);
@@ -532,7 +564,10 @@
     var sheet = root.querySelector('.sheet');
     if (back) back.classList.remove('is-open');
     if (sheet) sheet.classList.remove('is-open');
-    setTimeout(function () { root.innerHTML = ''; }, 230);
+    /* v32: 바로 뒤에 다른 시트(PIN 뒤 별 선물 시트 등)가 열렸으면 그 시트를 지우지 않음 */
+    setTimeout(function () {
+      if (root && (!sheet || root.contains(sheet)) && !root.querySelector('.sheet.is-open')) root.innerHTML = '';
+    }, 230);
     ui.sheet = null;
   }
   function openSheet(html, opts) {
@@ -672,7 +707,7 @@
 
   function starGaugeHTML() {
     var log = dayLog(todayKey(), false);
-    var possible = todayPossible();
+    var possible = todayPossible(bonusStarsToday());
     var earned = log.stars || 0;
     if (possible < earned) possible = earned;
     var pct = possible ? Math.min(100, Math.round(earned / possible * 100)) : 0;
@@ -988,7 +1023,7 @@
 
   function compactGaugeHTML() {
     var log = dayLog(todayKey(), false);
-    var possible = todayPossible();
+    var possible = todayPossible(bonusStarsToday());
     var earned = log.stars || 0;
     if (possible < earned) possible = earned;
     var pct = possible ? Math.min(100, Math.round(earned / possible * 100)) : 0;
@@ -1188,7 +1223,72 @@
         ? '<div class="fam-list">' + top.map(boardRowHTML).join('') + '</div>' +
           (all.length > 6 ? '<button class="btn btn-ghost btn-sm btn-block fam-all" data-act="board-all">전체 보기 (' + all.length + ')</button>' : '')
         : '<p class="empty" style="margin-top:10px">아직 남긴 메모나 응원이 없어요. 첫 한 줄을 남겨 보세요! ✍️</p>') +
+      starGiftBlockHTML() +
       '</div>';
+  }
+
+  /* v32: 별 선물 · 응원 블럭 — 엄마·아빠 PIN(0000) 확인 후 별 + 응원 한마디를 보내요 */
+  function starGiftBlockHTML() {
+    var gifts = (state.starGifts || []).slice(0, 3);
+    return '<div class="gift-block" id="starGiftBlock">' +
+      '<div class="gift-head">' +
+        '<span class="gift-title">🎁 별 선물 · 응원</span>' +
+        '<button class="gift-btn" data-act="gift-open">' + (ui.momUnlocked ? '별 선물 보내기' : '🔒 별 선물 보내기') + '</button>' +
+      '</div>' +
+      '<p class="gift-sub">엄마·아빠가 응원하거나 선물로 별을 보내면 지훈이 별에 바로 쌓여요! (엄마·아빠 PIN 필요)</p>' +
+      (gifts.length ? '<div class="gift-list">' + gifts.map(function (g) {
+        var who = g.from === '아빠' ? '아빠' : '엄마';
+        return '<div class="gift-row">' +
+          '<span class="fam-chip' + famAuthorClass(who) + '">' + esc(who) + '</span>' +
+          '<span class="gift-star">★ +' + Math.max(1, parseInt(g.stars, 10) || 1) + '</span>' +
+          '<span class="gift-msg">' + esc(g.text || '별 선물 도착!') + '</span>' +
+          '<span class="fam-date">' + esc(boardDateLabel(g.createdAt)) + '</span>' +
+        '</div>';
+      }).join('') + '</div>' : '') +
+    '</div>';
+  }
+
+  var GIFT_CHIPS = ['오늘도 멋졌어! 💙', '숙제 잘했어! 👏', '사랑해 지훈아! 💝'];
+  function openGiftSheet() {
+    var from = ui.giftFrom === '아빠' ? '아빠' : '엄마';
+    openSheet(sheetHead('⭐ 별 선물 · 응원 보내기', '엄마·아빠가 지훈이에게 별을 선물해요') +
+      '<div class="sheet-body">' +
+        '<div class="author-chips">' + ['엄마', '아빠'].map(function (a) {
+          return '<button class="author-chip' + (a === from ? ' is-on' : '') + '" data-act="gift-from" data-author="' + esc(a) + '">' + esc(a) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="quick-chips gift-amt-chips">' + [1, 2, 3, 5].map(function (n) {
+          return '<button class="quick-chip gift-amt-chip' + (n === 1 ? ' is-on' : '') + '" data-act="gift-amt" data-n="' + n + '">+' + n + '⭐</button>';
+        }).join('') + '</div>' +
+        '<div class="field"><label>별 개수 (직접 입력도 돼요)</label><input class="input" id="giftStars" type="number" min="1" max="99" value="1" inputmode="numeric"></div>' +
+        '<div class="quick-chips">' + GIFT_CHIPS.map(function (c) {
+          return '<button class="quick-chip" data-act="gift-chip" data-text="' + esc(c) + '">' + esc(c) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="field"><label>응원 · 선물 한마디 (짧게)</label><input class="input" id="giftText" maxlength="40" placeholder="예: 오늘 숙제 끝내느라 멋졌어!" autocomplete="off"></div>' +
+      '</div>' +
+      '<div class="sheet-actions"><button class="btn btn-ghost" data-act="close-sheet">취소</button>' +
+      '<button class="btn btn-gold" data-act="gift-send">별 보내기 🎁</button></div>', { focus: '#giftText' });
+  }
+
+  function sendStarGift() {
+    var amtEl = document.getElementById('giftStars');
+    var stars = parseInt(amtEl ? amtEl.value : '1', 10);
+    if (isNaN(stars)) stars = 1;
+    stars = Math.max(1, Math.min(99, stars));
+    var txtEl = document.getElementById('giftText');
+    var text = txtEl ? txtEl.value.trim() : '';
+    if (!text) text = '별 선물 도착! ⭐';
+    var from = ui.giftFrom === '아빠' ? '아빠' : '엄마';
+    if (!Array.isArray(state.starGifts)) state.starGifts = [];
+    var g = { id: uid('gift'), from: from, stars: stars, text: text, createdAt: new Date().toISOString(), date: todayKey() };
+    state.starGifts.unshift(g);
+    if (state.starGifts.length > 50) state.starGifts = state.starGifts.slice(0, 50);
+    addStars(stars);
+    var log = dayLog(todayKey(), true);
+    log.gifts = log.gifts || {};
+    log.gifts[g.id] = stars;
+    save(); closeSheet(); render();
+    confetti(window.innerWidth / 2, window.innerHeight * 0.4, 30);
+    toast(from + '가 지훈이에게 별 +' + stars + '개 선물! 🎁', true);
   }
 
   function addFamilyMsg() {
@@ -1252,21 +1352,49 @@
     out.sort(function (a, b) { return (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0); });
     return out;
   }
+  /* v32: 오늘 받은 별 선물 — 일정 탭 알림 띠용 */
+  function giftSeenIds() {
+    try { return JSON.parse(localStorage.getItem('jihoon-board-gift-seen') || '[]') || []; } catch (e) { return []; }
+  }
+  function markGiftSeen(ids) {
+    var cur = giftSeenIds();
+    (ids || []).forEach(function (id) { if (id && cur.indexOf(id) < 0) cur.push(id); });
+    try { localStorage.setItem('jihoon-board-gift-seen', JSON.stringify(cur.slice(-60))); } catch (e) { /* noop */ }
+  }
+  function todayNewGifts() {
+    var seen = giftSeenIds();
+    var tk = todayKey();
+    var out = (state.starGifts || []).filter(function (g) {
+      if (!g) return false;
+      if (g.id && seen.indexOf(g.id) >= 0) return false;
+      return (g.date || String(g.createdAt || '').slice(0, 10)) === tk;
+    });
+    out.sort(function (a, b) { return (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0); });
+    return out;
+  }
   /* v27: 새 소식 알림 띠 — 여러 건이어도 딱 1줄, 3초마다 부드럽게 교차(탭 시 항목별 동작 그대로) */
   var ALERT_ROT_MS = 3000;
   var alertRotTimer = null;
   function childAlertItems() {
-    var rs = (state.ruleSuggestions || []).filter(function (x) { return x && x.status === 'pending' && (!x.by || x.by === '지훈'); });
+    var allRules = (state.ruleSuggestions || []).filter(function (x) { return x && x.status === 'pending' && (!x.by || x.by === '지훈'); });
+    var eps = allRules.filter(function (x) { return x.kind === 'extra_point'; });
+    var rs = allRules.filter(function (x) { return x.kind !== 'extra_point'; });
     var ideas = (state.ideas || []).filter(function (x) { return x && (x.status || 'new') === 'new' && (!x.author || x.author === '지훈'); });
     var reqs = (state.rewardRequests || []).filter(function (x) { return x && x.status === 'pending' && (!x.by || x.by === '지훈'); });
     var cheers = todayNewCheers();
+    var gifts = todayNewGifts();
     var out = [];
+    if (gifts.length) {
+      var g = gifts[0];
+      out.push({ act: 'alert-gift', cls: 'is-gift', text: '🎁 ' + (g.from === '아빠' ? '아빠' : '엄마') + '가 별 +' + Math.max(1, parseInt(g.stars, 10) || 1) + '개 선물했어요!' + (gifts.length > 1 ? ' (' + gifts.length + '건)' : '') });
+    }
     if (cheers.length) {
       var c = cheers[0];
       var who = c.author || '엄마';
       var josa = who === '서연' ? '이' : '가';
       out.push({ act: 'alert-cheer', cls: 'is-cheer', text: '💌 ' + who + josa + ' 응원 메시지를 보냈어요!' + (cheers.length > 1 ? ' (' + cheers.length + '건)' : '') });
     }
+    if (eps.length) out.push({ act: 'alert-extrapoint', cls: 'is-ep', text: '⭐ 지훈이가 추가 포인트를 요청했어요! (' + eps.length + '건)' });
     if (rs.length) out.push({ act: 'alert-rules', cls: 'is-rule', text: '🙋 지훈이가 규칙을 제안했어요! (' + rs.length + '건)' });
     if (ideas.length) out.push({ act: 'alert-ideas', cls: 'is-idea', text: '💡 지훈이가 아이디어를 냈어요! (' + ideas.length + '건)' });
     if (reqs.length) out.push({ act: 'alert-reqs', cls: 'is-req', text: '🎁 지훈이가 보상을 요청했어요! (' + reqs.length + '건)' });
@@ -1525,14 +1653,34 @@
       '<span class="done-toggle-arrow">' + (open ? '접기 ▲' : '펼치기 ▼') + '</span></button>' + listHTML;
   }
 
+  /* v32: 숙제 & 할일 탭 날짜 이동 바 — [ ‹ ]  12월 26일 (토) · 오늘  [ › ]  (+ 오늘로) */
+  function hwDayNavHTML(key) {
+    var today = todayKey();
+    var d = parseYmd(key);
+    var diff = Math.round((parseYmd(key) - parseYmd(today)) / 86400000);
+    var dateLbl = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DAY_NAMES[d.getDay()] + ')';
+    var rel = diff === 0 ? '오늘' : diff === -1 ? '어제' : diff === 1 ? '내일' : (diff < 0 ? Math.abs(diff) + '일 전' : diff + '일 후');
+    return '<div class="daynav" id="hwDayNav" role="group" aria-label="날짜 이동">' +
+      '<button class="daynav-arrow" data-act="hw-day-prev" aria-label="이전 날짜">‹</button>' +
+      '<div class="daynav-mid">' +
+        '<span class="daynav-date" id="hwDayDate">' + esc(dateLbl) + '</span>' +
+        '<span class="daynav-rel' + (diff === 0 ? ' is-today' : '') + '">' + esc(rel) + '</span>' +
+        (diff !== 0 ? '<button class="daynav-today" data-act="hw-day-today">오늘로</button>' : '') +
+      '</div>' +
+      '<button class="daynav-arrow" data-act="hw-day-next" aria-label="다음 날짜">›</button>' +
+    '</div>';
+  }
+
   function viewHomework() {
-    var key = todayKey();
+    var key = hwViewKey();
+    var isToday = key === todayKey();
+    var dayWord = isToday ? '오늘' : kurz(key);
     var log = dayLog(key, false);
-    var hwList = homeworkToday(key);
+    var hwList = homeworkFor(key);
     var hwDone = hwList.filter(function (h) { return log.hw[h.id]; });
     var hwSkip = hwList.filter(function (h) { return !log.hw[h.id] && isHwSkipped(log, h.id); });
     var hwLeft = hwList.filter(function (h) { return !log.hw[h.id] && !isHwSkipped(log, h.id); });
-    var msList = missionsToday(key);
+    var msList = missionsFor(key);
     var msDone = msList.filter(function (m) { return log.ms[m.id]; });
     var msLeft = msList.filter(function (m) { return !log.ms[m.id]; });
     var chList = state.chores || [];
@@ -1541,16 +1689,17 @@
     var doneN = hwDone.length + msDone.length;
     var allDone = total > 0 && hwLeft.length === 0 && msLeft.length === 0;
     var pct = total ? Math.round(doneN / total * 100) : 0;
-    var sub = total === 0 ? '오늘은 숙제와 할일이 없어요' : (allDone ? '오늘 숙제 & 할일 끝!' :
+    var sub = total === 0 ? (isToday ? '오늘은' : '이 날은') + ' 숙제와 할일이 없어요' : (allDone ? (isToday ? '오늘' : '이 날') + ' 숙제 & 할일 끝!' :
       [hwLeft.length ? '숙제 ' + hwLeft.length + '개' : '', msLeft.length ? '할일 ' + msLeft.length + '개' : ''].filter(Boolean).join(' · ') + ' 남았어요!');
-    var head = '<div class="card hero"><div class="card-head" style="margin-bottom:6px">' +
+    var head = hwDayNavHTML(key) +
+      '<div class="card hero"><div class="card-head" style="margin-bottom:6px">' +
       '<div><p class="hero-greet" style="font-size:21px">숙제 & 할일</p>' +
       '<p class="hero-sub">' + esc(sub) + '</p></div>' +
       '<span class="badge badge-soft">' + doneN + ' / ' + total + '</span></div>' +
       '<div class="gauge-track" style="margin-top:8px"><div class="gauge-fill' + (allDone ? ' is-gold' : '') + '" style="width:' + pct + '%"></div></div></div>';
 
     var clearBanner = allDone
-      ? '<div class="allclear"><h3>오늘 숙제 & 할일 올클리어! 🎉</h3><p>지훈이 최고! 준비물까지 다 하면 하루 올클리어 도장 ✨</p><div class="big-stars">★ ★ ★</div></div>'
+      ? '<div class="allclear"><h3>' + (isToday ? '오늘' : '이 날') + ' 숙제 & 할일 올클리어! 🎉</h3><p>지훈이 최고! 준비물까지 다 하면 하루 올클리어 도장 ✨</p><div class="big-stars">★ ★ ★</div></div>'
       : '';
 
     var hwItemsHTML = hwLeft.length ? hwLeft.map(function (h) {
@@ -1562,8 +1711,8 @@
         '<span class="hw-star">별 +1</span></button>' +
         '<button class="skip-btn" data-act="hw-skip" data-id="' + esc(h.id) + '" aria-label="' + esc(h.title) + ' 오늘은 건너뛰기">스킵</button>' +
         '</div>';
-    }).join('') : (hwList.length ? '' : '<p class="empty">오늘 할 숙제가 없어요. 신나게 놀아요!</p>');
-    var hwDoneBox = doneBoxHTML('오늘 완료한 숙제', hwDone, ui.doneOpen, 'toggle-done', 'hw-undo');
+    }).join('') : (hwList.length ? '' : '<p class="empty">' + (isToday ? '오늘 할 숙제가 없어요. 신나게 놀아요!' : '이 날은 할 숙제가 없어요.') + '</p>');
+    var hwDoneBox = doneBoxHTML(dayWord + ' 완료한 숙제', hwDone, ui.doneOpen, 'toggle-done', 'hw-undo');
     var hwSkipBox = hwSkip.length ? '<div class="skipped-note"><span class="skipped-tag">스킵됨</span>' +
       hwSkip.map(function (h) {
         return '<button class="skipped-chip" data-act="hw-unskip" data-id="' + esc(h.id) + '" aria-label="' + esc(h.title) + ' 스킵 되돌리기">' + esc(h.title) + ' · 되돌리기 ↩</button>';
@@ -1575,8 +1724,8 @@
         '<span class="hw-text"><span class="hw-title">' + esc(m.title) + '</span>' +
         '<span class="hw-sub">할일 · 누르면 별 +1</span></span>' +
         '<span class="hw-star">별 +1</span></button>';
-    }).join('') : (msList.length ? '' : '<p class="empty">오늘 할일이 없어요.</p>');
-    var msDoneBox = doneBoxHTML('완료한 할일', msDone, ui.msDoneOpen, 'toggle-ms-done', 'ms-undo');
+    }).join('') : (msList.length ? '' : '<p class="empty">' + (isToday ? '오늘 할일이 없어요.' : '이 날은 할일이 없어요.') + '</p>');
+    var msDoneBox = doneBoxHTML(isToday ? '완료한 할일' : dayWord + ' 완료한 할일', msDone, ui.msDoneOpen, 'toggle-ms-done', 'ms-undo');
 
     var choreHTML = chList.length ? chList.map(function (c) {
       var on = !!(log.chores && log.chores[c.id]);
@@ -1607,8 +1756,58 @@
 
     return head + clearBanner + hwCard + msCard +
       '<div class="card help-card"><div class="card-head"><h2 class="card-title"><span class="emo">🧹</span>추가 포인트 얻기 · 집안일 돕기</h2>' +
-      '<span class="card-sub">' + chDone.length + ' / ' + chList.length + '</span></div>' + choreHTML +
+      '<span class="card-sub">' + chDone.length + ' / ' + chList.length + '</span></div>' +
+      extraPointBoxHTML() + choreHTML +
       '<p class="hint" style="margin-top:8px">집안일을 도우면 별을 더 받아요! 엄마 모드에서 항목과 별 개수를 바꿀 수 있어요.</p></div>';
+  }
+
+  /* v32: 추가 포인트 직접 요청 — 지훈이가 한 일을 적어 엄마 확인을 받아요 (ruleSuggestions kind:'extra_point') */
+  function extraPointList() {
+    return (state.ruleSuggestions || []).filter(function (x) { return x && x.kind === 'extra_point'; });
+  }
+  function extraPointBoxHTML() {
+    var list = extraPointList();
+    var pending = list.filter(function (r) { return r.status === 'pending'; });
+    var recent = list.filter(function (r) { return r.status !== 'pending'; }).slice(0, 2);
+    var chips = ['동생이랑 책 읽어줬어요', '심부름했어요'];
+    var pendingHTML = pending.length ? '<div class="ep-list">' + pending.map(function (r) {
+      var st = Math.max(1, Math.min(10, parseInt(r.stars, 10) || 1));
+      return '<div class="ep-item is-pending"><span class="ep-ico" aria-hidden="true">⏳</span>' +
+        '<span class="ep-txt">' + esc(r.text) + '</span><span class="ep-star">⭐+' + st + '</span></div>';
+    }).join('') + '</div><p class="ep-wait">요청했어요! 엄마가 확인해 줄 거예요</p>' : '';
+    var recentHTML = recent.length ? '<div class="ep-list">' + recent.map(function (r) {
+      var st = Math.max(1, Math.min(10, parseInt(r.stars, 10) || 1));
+      return '<div class="ep-item' + (r.status === 'approved' ? ' is-ok' : ' is-no') + '"><span class="ep-ico" aria-hidden="true">' + (r.status === 'approved' ? '✅' : '🙈') + '</span>' +
+        '<span class="ep-txt">' + esc(r.text) + '</span><span class="ep-star">' + (r.status === 'approved' ? '별 +' + st + ' 받았어요!' : '이번엔 아쉽게 됐어요') + '</span></div>';
+    }).join('') + '</div>' : '';
+    return '<div class="ep-box" id="extraReqBox">' +
+      '<div class="ep-title"><span>✏️ 추가 포인트 직접 요청</span><span class="ep-sub">한 일을 적으면 엄마가 확인해서 별을 줘요</span></div>' +
+      '<div class="ep-form">' +
+        '<input class="input ep-input" id="extraReqText" maxlength="40" placeholder="예: 동생이랑 책 읽어줬어요" autocomplete="off">' +
+        '<select class="input ep-stars" id="extraReqStars" aria-label="요청 별 개수">' +
+          [1, 2, 3, 4, 5].map(function (n) { return '<option value="' + n + '">⭐' + n + '</option>'; }).join('') +
+        '</select>' +
+        '<button class="btn btn-primary btn-sm ep-send" data-act="ep-add">요청</button>' +
+      '</div>' +
+      '<div class="quick-chips ep-chips">' + chips.map(function (c) {
+        return '<button class="quick-chip ep-chip" data-act="ep-chip" data-text="' + esc(c) + '">' + esc(c) + '</button>';
+      }).join('') + '</div>' +
+      pendingHTML + recentHTML +
+    '</div>';
+  }
+  function addExtraPointRequest() {
+    var input = document.getElementById('extraReqText');
+    var text = input ? input.value.trim() : '';
+    if (!text) { toast('어떤 걸 했는지 적어 주세요'); if (input) input.focus(); return; }
+    var sEl = document.getElementById('extraReqStars');
+    var stars = parseInt(sEl ? sEl.value : '1', 10);
+    if (isNaN(stars)) stars = 1;
+    stars = Math.max(1, Math.min(10, stars));
+    if (!Array.isArray(state.ruleSuggestions)) state.ruleSuggestions = [];
+    state.ruleSuggestions.unshift({ id: uid('ep'), text: text, kind: 'extra_point', stars: stars, status: 'pending', by: '지훈', createdAt: new Date().toISOString(), date: todayKey() });
+    if (state.ruleSuggestions.length > 40) state.ruleSuggestions = state.ruleSuggestions.slice(0, 40);
+    save(); render();
+    toast('추가 포인트 요청! 엄마가 확인해 줄 거예요 ⭐');
   }
 
   /* ─────────────────────────────────────────────
@@ -1616,11 +1815,11 @@
    * ───────────────────────────────────────────── */
   function toggleHomework(id, el) {
     if (el && el.getAttribute('data-busy') === '1') return;
-    var key = todayKey();
+    var key = hwViewKey();
     var log = dayLog(key, true);
     if (log.hw[id]) {
       delete log.hw[id];
-      unearn(1);
+      unearn(1, key);
       save(); render();
       toast('숙제를 되돌렸어요 · 별 -1');
       return;
@@ -1632,30 +1831,31 @@
       var l = dayLog(key, true);
       if (l.hw[id]) return;
       l.hw[id] = true;
-      addStars(1);
-      var cleared = checkAllClear();
+      addStars(1, key);
+      var cleared = checkAllClear(key);
       save(); render();
       if (cleared) {
         confetti(window.innerWidth / 2, window.innerHeight * 0.3, 36);
         toast('하루 올클리어! 🎉 보너스 별 +1 ⭐', true);
-      } else if (hwLeftToday() === 0) {
-        toast('오늘 숙제 끝! 🎉 별 +1 ⭐');
+      } else if (hwLeftFor(key) === 0) {
+        toast((key === todayKey() ? '오늘' : '') + '숙제 끝! 🎉 별 +1 ⭐');
       } else {
         toast('별 +1 ⭐ 최고예요!');
       }
     }, 330);
   }
 
-  /* v30: 숙제 오늘만 건너뛰기 (별 추가·차감 없음, 남은 개수에서 제외) */
+  /* v30: 숙제 건너뛰기 (별 추가·차감 없음, 남은 개수에서 제외) — v32: 보는 날짜 기준 */
   function skipHomework(id) {
-    var log = dayLog(todayKey(), true);
+    var key = hwViewKey();
+    var log = dayLog(key, true);
     if (log.hw[id]) { toast('이미 한 숙제예요'); return; }
     log.hwSkipped[id] = true;
     save(); render();
-    toast('오늘은 이 숙제 건너뛰어요 · 별 변화 없음');
+    toast((key === todayKey() ? '오늘은' : '이 날은') + ' 이 숙제 건너뛰어요 · 별 변화 없음');
   }
   function unskipHomework(id) {
-    var log = dayLog(todayKey(), true);
+    var log = dayLog(hwViewKey(), true);
     if (log.hwSkipped) delete log.hwSkipped[id];
     save(); render();
     toast('숙제 스킵을 되돌렸어요');
@@ -1663,11 +1863,11 @@
 
   function toggleMission(id, el) {
     if (el && el.getAttribute('data-busy') === '1') return;
-    var key = todayKey();
+    var key = hwViewKey();
     var log = dayLog(key, true);
     if (log.ms[id]) {
       delete log.ms[id];
-      unearn(1);
+      unearn(1, key);
       save(); render();
       toast('할일을 되돌렸어요 · 별 -1');
       return;
@@ -1678,14 +1878,14 @@
       var l = dayLog(key, true);
       if (l.ms[id]) return;
       l.ms[id] = true;
-      addStars(1);
-      var cleared = checkAllClear();
+      addStars(1, key);
+      var cleared = checkAllClear(key);
       save(); render();
       if (cleared) {
         confetti(window.innerWidth / 2, window.innerHeight * 0.3, 36);
         toast('하루 올클리어! 🎉 보너스 별 +1 ⭐', true);
       } else {
-        var left = missionsToday(key).filter(function (m) { return !dayLog(key, false).ms[m.id]; }).length;
+        var left = missionsFor(key).filter(function (m) { return !dayLog(key, false).ms[m.id]; }).length;
         toast(left === 0 ? '할일 끝! 🎉 별 +1 ⭐' : '별 +1 ⭐ 멋져요!');
       }
     }, 330);
@@ -1694,18 +1894,18 @@
   function toggleChore(id, el) {
     var c = (state.chores || []).filter(function (x) { return String(x.id) === String(id); })[0];
     if (!c) return;
-    var key = todayKey();
+    var key = hwViewKey();
     var log = dayLog(key, true);
     var st = Math.max(1, parseInt(c.stars, 10) || 1);
     if (log.chores[id]) {
       delete log.chores[id];
-      unearn(st);
+      unearn(st, key);
       save(); render();
       toast('집안일을 되돌렸어요 · 별 -' + st);
       return;
     }
     log.chores[id] = true;
-    addStars(st);
+    addStars(st, key);
     save(); render();
     burstFrom(el || document.querySelector('[data-act="chore"][data-id="' + id + '"]'));
     toast('집안일 도우미! 별 +' + st + ' ⭐', true);
@@ -1769,7 +1969,7 @@
   ];
 
   function openHomeworkSheet() {
-    openSheet(sheetHead('학교 숙제 적기', '오늘 숙제로 바로 올라가요') +
+    openSheet(sheetHead('학교 숙제 적기', '보고 있는 날짜의 숙제로 바로 올라가요') +
       '<div class="sheet-body">' +
         '<div class="field"><label>숙제 이름</label>' +
         '<input class="input" id="hwTitle" maxlength="40" placeholder="예: 수학 익힘 32쪽" autocomplete="off"></div>' +
@@ -1785,7 +1985,8 @@
     var input = document.getElementById('hwTitle');
     var title = input ? input.value.trim() : '';
     if (!title) { toast('숙제 이름을 적어 주세요'); if (input) input.focus(); return; }
-    state.homeworks.push({ id: uid('hw'), title: title, days: [now().getDay()], once: true, date: todayKey(), by: '지훈' });
+    var key = hwViewKey(); /* v32: 보고 있는 날짜 기준 (기본 오늘) */
+    state.homeworks.push({ id: uid('hw'), title: title, days: [parseYmd(key).getDay()], once: true, date: key, by: '지훈' });
     save(); closeSheet(); render();
     toast('숙제를 올렸어요! 하나씩 해 봐요 💪');
   }
@@ -1911,18 +2112,21 @@
       '<button class="btn btn-primary" data-act="rule-add">제안 보내기</button></div>', { focus: '#ruleText' });
   }
   function addRuleSuggestion() {
-    var t = document.getElementById('ruleText');
+    var quick = document.getElementById('ruleQuickText');
+    var t = document.getElementById('ruleText') || quick;
     var text = t ? t.value.trim() : '';
     if (!text) { toast('제안할 내용을 적어 주세요'); if (t) t.focus(); return; }
-    var sIn = document.getElementById('ruleStars');
+    var sIn = document.getElementById('ruleStars') || document.getElementById('ruleQuickStars');
     var starsN = parseInt(sIn ? sIn.value : '1', 10);
     if (isNaN(starsN)) starsN = 1;
     starsN = Math.max(1, Math.min(10, starsN));
+    var kind = quick ? 'rule' : ruleKind; /* v32: 한 줄 규칙 제안칸은 바로 '우리 규칙'으로 */
     if (!Array.isArray(state.ruleSuggestions)) state.ruleSuggestions = [];
-    state.ruleSuggestions.unshift({ id: uid('rs'), text: text, kind: ruleKind, stars: starsN, status: 'pending', by: '지훈', createdAt: new Date().toISOString() });
+    state.ruleSuggestions.unshift({ id: uid('rs'), text: text, kind: kind, stars: starsN, status: 'pending', by: '지훈', createdAt: new Date().toISOString() });
     if (state.ruleSuggestions.length > 40) state.ruleSuggestions = state.ruleSuggestions.slice(0, 40);
+    if (quick) ui.ruleQuick = false;
     save(); closeSheet(); render();
-    toast('제안을 보냈어요! (⭐ ' + starsN + '개) 엄마가 확인할 거예요 💡');
+    toast((quick ? '규칙' : '제안') + '을 보냈어요! (⭐ ' + starsN + '개) 엄마가 확인할 거예요 💡');
   }
 
   /* ─────────────────────────────────────────────
@@ -2386,26 +2590,24 @@
         : '<div class="next-reward"><span class="lbl">🎁 모든 보상을 받을 수 있어요!</span></div>') + '</div>';
   }
 
+  /* v32: 별 규칙 — 크게 차지하지 않는 컴팩트 텍스트 목록(한 줄씩) + 한 줄 규칙 제안 */
   function rulesCardHTML() {
-    var rows = [
-      { emoji: '📝', text: '숙제 하나 하면', star: '+1 ⭐' },
-      { emoji: '✅', text: '할일 하나 하면', star: '+1 ⭐' },
-      { emoji: '🎒', text: '준비물 다 챙기면', star: '+1 ⭐' },
-      { emoji: '🧹', text: '집안일 돕기', star: '+1~2 ⭐' },
-      { emoji: '✨', text: '하루 올클리어', star: '+1 ⭐' }
-    ];
     var custom = state.rules || [];
-    return '<div class="card rules-card" id="rulesCard"><div class="card-head"><h2 class="card-title"><span class="emo">⭐</span>별 모으는 규칙</h2>' +
-      '<span class="card-sub">한눈에 보기</span></div>' +
-      '<div class="rule-list">' + rows.map(function (r) {
-        return '<div class="rule-row"><span class="re">' + r.emoji + '</span><span class="rt">' + esc(r.text) + '</span><span class="rp">' + esc(r.star) + '</span></div>';
-      }).join('') +
+    var optN = [1, 2, 3, 5, 10];
+    return '<div class="card rules-card is-compact" id="rulesCard">' +
+      '<div class="rc-head"><span class="rc-title"><span class="emo">⭐</span>별 모으는 규칙</span>' +
+      '<button class="rc-add" data-act="rule-quick" aria-expanded="' + (ui.ruleQuick ? 'true' : 'false') + '">' + (ui.ruleQuick ? '닫기' : '+ 규칙 제안') + '</button></div>' +
+      '<p class="rc-line">📝 숙제 <b>+1</b> · ✅ 할일 <b>+1</b> · 🎒 준비물 다 <b>+1</b> · 🧹 집안일 <b>+1~2</b> · ✨ 올클리어 <b>+1</b></p>' +
       custom.map(function (r) {
         var rs = Math.max(1, Math.min(10, parseInt(r.stars, 10) || 1));
-        return '<div class="rule-row is-custom"><span class="re">🌟</span><span class="rt">' + esc(r.text) + '</span><span class="rp is-ours">우리 규칙 · ⭐' + rs + '개</span></div>';
-      }).join('') + '</div>' +
-      '<p class="rule-promise">🤝 솔직 체크 약속! 거짓으로 체크하면 엄마가 취소하고 별이 차감될 수 있어요.</p>' +
-      '<button class="btn btn-soft btn-block" style="margin-top:10px" data-act="rule-sheet">+ 규칙 / 미션 제안하기</button></div>';
+        return '<p class="rc-line is-ours">🌟 ' + esc(r.text) + ' <b>⭐' + rs + '</b></p>';
+      }).join('') +
+      (ui.ruleQuick ? '<div class="rc-form">' +
+        '<input class="input rc-input" id="ruleQuickText" maxlength="40" placeholder="예: 게임은 숙제 끝나고!" autocomplete="off">' +
+        '<select class="input rc-star" id="ruleQuickStars" aria-label="별 개수">' + optN.map(function (n) { return '<option value="' + n + '">⭐' + n + '</option>'; }).join('') + '</select>' +
+        '<button class="btn btn-primary btn-sm rc-send" data-act="rule-add">제안</button></div>' : '') +
+      '<p class="rc-promise">🤝 솔직 체크 약속! 거짓으로 체크하면 엄마가 취소하고 별이 차감될 수 있어요.</p>' +
+    '</div>';
   }
 
   /* ── 캡슐 뽑기 머신 ── */
@@ -2577,7 +2779,7 @@
       if (br < 0.05) bonusStars = 10;
       else if (br < 0.16) bonusStars = 5;
       else if (br < 0.36) bonusStars = 3;
-      if (bonusStars > 0) addStars(bonusStars, '뽑기 보너스 이벤트!');
+      if (bonusStars > 0) addStars(bonusStars);
       save(); render();
       showGachaAnticipation(card, tier, bonusStars);
     }, 620);
@@ -3195,7 +3397,7 @@
   }
 
   function ruleSuggestionsCardHTML() {
-    var list = state.ruleSuggestions || [];
+    var list = (state.ruleSuggestions || []).filter(function (x) { return x && x.kind !== 'extra_point'; });
     if (!list.length) return '';
     var pending = list.filter(function (r) { return r.status === 'pending'; });
     var done = list.filter(function (r) { return r.status !== 'pending'; }).slice(0, 3);
@@ -3211,6 +3413,51 @@
         return '<div class="memo-item" style="opacity:.7"><div class="txt">' + esc(r.text) + ' <span class="badge badge-star-req">⭐ ' + Math.max(1, Math.min(10, parseInt(r.stars, 10) || 1)) + '개</span> <small>' + (r.status === 'added' ? '추가됨' : '거절됨') + '</small></div>' +
           '<button class="btn btn-sm btn-ghost" data-act="rule-del" data-id="' + esc(r.id) + '">지우기</button></div>';
       }).join('') : '') + '</div>';
+  }
+
+  /* v32: 지훈이 추가 포인트 직접 요청 — 엄마가 확인하고 별을 줘요 */
+  function extraPointRequestsCardHTML() {
+    var list = extraPointList();
+    if (!list.length) return '';
+    var pending = list.filter(function (r) { return r.status === 'pending'; });
+    var done = list.filter(function (r) { return r.status !== 'pending'; }).slice(0, 3);
+    return '<div class="alert-card ep-card"><h3><span>⭐ 추가 포인트 요청</span><span class="badge badge-rest">요청됨 ' + pending.length + '건</span></h3>' +
+      (pending.length ? pending.map(function (r) {
+        var st = Math.max(1, Math.min(10, parseInt(r.stars, 10) || 1));
+        return '<div class="memo-item"><div class="txt">' + esc(r.text) + ' <span class="badge badge-star-req">⭐ +' + st + '개</span>' +
+          '<small>지훈 · ' + esc(fmtWhen(r.createdAt)) + '</small></div>' +
+          '<div class="alert-actions"><button class="btn btn-sm btn-primary" data-act="ep-approve" data-id="' + esc(r.id) + '">별 주기</button>' +
+          '<button class="btn btn-sm btn-ghost" data-act="ep-reject" data-id="' + esc(r.id) + '">거절</button></div></div>';
+      }).join('') : '<p class="hint">새 추가 포인트 요청이 없어요.</p>') +
+      (done.length ? done.map(function (r) {
+        var st = Math.max(1, Math.min(10, parseInt(r.stars, 10) || 1));
+        return '<div class="memo-item" style="opacity:.7"><div class="txt">' + esc(r.text) + ' <span class="badge badge-star-req">⭐ +' + st + '개</span> <small>' + (r.status === 'approved' ? '승인됨 · 별 줬어요' : '거절됨') + '</small></div>' +
+          '<button class="btn btn-sm btn-ghost" data-act="ep-del" data-id="' + esc(r.id) + '">지우기</button></div>';
+      }).join('') : '') + '</div>';
+  }
+  function approveExtraPoint(id) {
+    var r = (state.ruleSuggestions || []).filter(function (x) { return x.id === id && x.kind === 'extra_point'; })[0];
+    if (!r || r.status !== 'pending') return;
+    var st = Math.max(1, Math.min(10, parseInt(r.stars, 10) || 1));
+    addStars(st);
+    var log = dayLog(todayKey(), true);
+    log.extraPoints = log.extraPoints || {};
+    log.extraPoints[r.id] = st;
+    r.status = 'approved';
+    r.approvedAt = new Date().toISOString();
+    save(); render();
+    toast('추가 포인트 승인! 별 +' + st + '개를 줬어요 ⭐', true);
+  }
+  function rejectExtraPoint(id) {
+    var r = (state.ruleSuggestions || []).filter(function (x) { return x.id === id && x.kind === 'extra_point'; })[0];
+    if (!r) return;
+    r.status = 'rejected';
+    save(); render();
+    toast('추가 포인트 요청을 거절했어요');
+  }
+  function deleteExtraPoint(id) {
+    state.ruleSuggestions = (state.ruleSuggestions || []).filter(function (x) { return !(x.id === id && x.kind === 'extra_point'); });
+    save(); render();
   }
 
   function dayChipsHTML(kind, item) {
@@ -3442,6 +3689,18 @@
       (state.chores || []).forEach(function (c) {
         if (log.chores && log.chores[c.id]) rows.push({ kind: 'chore', id: c.id, tag: '집안일', title: c.title, star: Math.max(1, parseInt(c.stars, 10) || 1) });
       });
+      if (log.extraPoints) {
+        Object.keys(log.extraPoints).forEach(function (rid) {
+          var ep = (state.ruleSuggestions || []).filter(function (x) { return x.id === rid; })[0];
+          rows.push({ kind: 'extra', id: rid, tag: '추가포인트', title: ep ? ep.text : '추가 포인트', star: Math.max(1, parseInt(log.extraPoints[rid], 10) || 1) });
+        });
+      }
+      if (log.gifts) {
+        Object.keys(log.gifts).forEach(function (gid) {
+          var gg = (state.starGifts || []).filter(function (x) { return x.id === gid; })[0];
+          rows.push({ kind: 'gift', id: gid, tag: '선물', title: gg ? (gg.from + ' → ' + (gg.text || '별 선물')) : '별 선물', star: Math.max(1, parseInt(log.gifts[gid], 10) || 1) });
+        });
+      }
     }
     return '<div class="card today-fix-card"><div class="card-head"><h2 class="card-title"><span class="emo">🛠️</span>오늘 기록 · 별 조정</h2>' +
       '<span class="card-sub">엄마용 · 솔직 체크</span></div>' +
@@ -3471,6 +3730,17 @@
       delete log.chores[id];
       n = c ? Math.max(1, parseInt(c.stars, 10) || 1) : 1;
     }
+    else if (kind === 'extra' && log.extraPoints && log.extraPoints[id]) {
+      n = Math.max(1, parseInt(log.extraPoints[id], 10) || 1);
+      delete log.extraPoints[id];
+      var ep = (state.ruleSuggestions || []).filter(function (x) { return x.id === id; })[0];
+      if (ep) { ep.status = 'pending'; delete ep.approvedAt; }
+    }
+    else if (kind === 'gift' && log.gifts && log.gifts[id]) {
+      n = Math.max(1, parseInt(log.gifts[id], 10) || 1);
+      delete log.gifts[id];
+      state.starGifts = (state.starGifts || []).filter(function (x) { return x.id !== id; });
+    }
     if (!n) { toast('이미 취소되어 있어요'); return; }
     unearn(n);
     save(); render();
@@ -3498,7 +3768,7 @@
     return '<div class="mom">' +
       '<div class="mom-banner"><b>🔓 엄마 모드</b>' +
       '<button class="btn btn-sm btn-ghost" data-act="lock-mom">잠그기</button></div>' +
-      memosCardHTML() + rewardRequestsCardHTML() + ruleSuggestionsCardHTML() +
+      memosCardHTML() + rewardRequestsCardHTML() + extraPointRequestsCardHTML() + ruleSuggestionsCardHTML() +
       todayFixCardHTML() +
       '<div class="mom-tabs">' + tabs.map(function (t) {
         return '<button class="mom-tab' + (ui.momTab === t.id ? ' is-active' : '') + '" data-act="mom-tab" data-tab="' + t.id + '">' + esc(t.label) + '</button>';
@@ -3759,6 +4029,8 @@
         ui.doneOpen = false;
         ui.msDoneOpen = false;
         ui.game = null;
+        ui.hwDate = ''; /* v32: 탭을 옭길 때마다 숙제 탭은 오늘로 */
+        ui.ruleQuick = false;
         if (ui.view === 'calendar') ui.calMonth = calMonthInit();
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3774,6 +4046,19 @@
       case 'prep-unskip': unskipPrep(id); break;
       case 'hw-skip': skipHomework(id); break;
       case 'hw-unskip': unskipHomework(id); break;
+      /* v32: 숙제 & 할일 날짜 이동 */
+      case 'hw-day-prev': ui.hwDate = shiftDayKey(hwViewKey(), -1); render(); break;
+      case 'hw-day-next': ui.hwDate = shiftDayKey(hwViewKey(), 1); render(); break;
+      case 'hw-day-today': ui.hwDate = ''; render(); break;
+      /* v32: 추가 포인트 직접 요청 */
+      case 'ep-add': addExtraPointRequest(); break;
+      case 'ep-chip':
+        input = document.getElementById('extraReqText');
+        if (input) input.value = el.getAttribute('data-text') || '';
+        break;
+      case 'ep-approve': approveExtraPoint(id); break;
+      case 'ep-reject': rejectExtraPoint(id); break;
+      case 'ep-del': deleteExtraPoint(id); break;
       case 'toggle-done': ui.doneOpen = !ui.doneOpen; render(); break;
       case 'toggle-ms-done': ui.msDoneOpen = !ui.msDoneOpen; render(); break;
       case 'hw-sheet': openHomeworkSheet(); break;
@@ -3835,6 +4120,42 @@
         break;
       }
       case 'rule-add': addRuleSuggestion(); break;
+      case 'rule-quick': {
+        ui.ruleQuick = !ui.ruleQuick;
+        render();
+        if (ui.ruleQuick) {
+          var rq = document.getElementById('ruleQuickText');
+          if (rq) { try { rq.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+        }
+        break;
+      }
+      case 'gift-open':
+        if (ui.momUnlocked) { openGiftSheet(); }
+        else {
+          pinPending = function () { openGiftSheet(); };
+          openPinSheet({ title: '별 선물 · 엄마·아빠 PIN', sub: '별을 선물하려면 4자리 PIN을 눌러 주세요' });
+        }
+        break;
+      case 'gift-from':
+        ui.giftFrom = el.getAttribute('data-author') === '아빠' ? '아빠' : '엄마';
+        Array.prototype.forEach.call(document.querySelectorAll('.author-chip[data-act="gift-from"]'), function (b) {
+          b.classList.toggle('is-on', b.getAttribute('data-author') === ui.giftFrom);
+        });
+        break;
+      case 'gift-amt': {
+        var gAmt = parseInt(el.getAttribute('data-n'), 10) || 1;
+        var gIn = document.getElementById('giftStars');
+        if (gIn) gIn.value = gAmt;
+        Array.prototype.forEach.call(document.querySelectorAll('.gift-amt-chip'), function (b) {
+          b.classList.toggle('is-on', parseInt(b.getAttribute('data-n'), 10) === gAmt);
+        });
+        break;
+      }
+      case 'gift-chip':
+        input = document.getElementById('giftText');
+        if (input) input.value = el.getAttribute('data-text') || '';
+        break;
+      case 'gift-send': sendStarGift(); break;
       case 'alert-cheer': {
         var cids = todayNewCheers().map(function (x) { return x.id; });
         markCheerSeen(cids);
@@ -3842,6 +4163,14 @@
         scrollToId('familyBoard');
         break;
       }
+      case 'alert-gift': {
+        var gids = todayNewGifts().map(function (x) { return x.id; });
+        markGiftSeen(gids);
+        render();
+        scrollToId('starGiftBlock');
+        break;
+      }
+      case 'alert-extrapoint': ui.view = 'homework'; ui.hwDate = ''; render(); scrollToId('extraReqBox'); break;
       case 'alert-rules': ui.view = 'mission'; render(); scrollToId('rulesCard'); break;
       case 'alert-ideas': openIdeaSheet(); break;
       case 'alert-reqs': ui.view = 'mission'; render(); scrollToId('rewardShopCard'); break;
@@ -3950,7 +4279,10 @@
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeSheet();
+      if (e.key === 'Escape') { closeSheet(); return; }
+      if (e.key !== 'Enter' || !e.target) return;
+      if (e.target.id === 'extraReqText') { e.preventDefault(); addExtraPointRequest(); }
+      else if (e.target.id === 'ruleQuickText') { e.preventDefault(); addRuleSuggestion(); }
     });
     document.addEventListener('input', function (e) {
       if (e.target && e.target.id === 'famText') ui.famDraft = e.target.value;
