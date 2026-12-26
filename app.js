@@ -1783,7 +1783,7 @@
     return '<div class="ep-box" id="extraReqBox">' +
       '<div class="ep-title"><span>✏️ 추가 포인트 직접 요청</span><span class="ep-sub">한 일을 적으면 엄마가 확인해서 별을 줘요</span></div>' +
       '<div class="ep-form">' +
-        '<input class="input ep-input" id="extraReqText" maxlength="40" placeholder="예: 동생이랑 책 읽어줬어요" autocomplete="off">' +
+        '<input class="input ep-input" id="extraReqText" maxlength="40" placeholder="예: 책 읽어줬어요" autocomplete="off">' +
         '<select class="input ep-stars" id="extraReqStars" aria-label="요청 별 개수">' +
           [1, 2, 3, 4, 5].map(function (n) { return '<option value="' + n + '">⭐' + n + '</option>'; }).join('') +
         '</select>' +

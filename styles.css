@@ -1471,26 +1471,29 @@ textarea.input { min-height: 76px; resize: vertical; }
 .daynav-rel.is-today { background: var(--blue-500); color: #fff; }
 .daynav-today { min-height: 32px; padding: 0 10px; border-radius: 999px; background: var(--white); border: 1.5px solid var(--blue-300); color: var(--blue-700); font-size: 12px; font-weight: 900; white-space: nowrap; }
 
-/* ── v32: 추가 포인트 직접 요청 ── */
+/* ── v32: 추가 포인트 직접 요청 (v33: 카드 제목·입력란 글씨 한 단계 정리) ── */
+.help-card .card-title { font-size: 17px; word-break: keep-all; }
+.help-card .card-title .emo { font-size: 18px; }
+.help-card .card-head .card-sub { font-size: 12px; font-weight: 800; }
 .ep-box { margin-bottom: 10px; padding: 10px; border-radius: 16px; background: var(--blue-25); border: 1.5px solid var(--blue-200); }
 .ep-title { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
-.ep-title > span:first-child { font-size: 14.5px; font-weight: 900; color: var(--ink); letter-spacing: -.02em; }
-.ep-sub { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.ep-title > span:first-child { font-size: 14px; font-weight: 900; color: var(--ink); letter-spacing: -.02em; }
+.ep-sub { font-size: 11px; font-weight: 700; color: var(--muted); }
 .ep-form { display: flex; align-items: stretch; gap: 6px; }
-.ep-input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 10px; font-size: 14.5px; border-radius: 13px; }
-.ep-stars, select.input.ep-stars { flex: 0 0 72px; width: 72px; min-height: 44px; padding: 8px 2px 8px 8px; font-size: 14px; border-radius: 13px; }
-.ep-send { flex: 0 0 auto; min-height: 44px; padding: 0 12px; border-radius: 13px; font-size: 14.5px; }
+.ep-input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 9px; font-size: 13.5px; border-radius: 13px; }
+.ep-stars, select.input.ep-stars { flex: 0 0 58px; width: 58px; min-height: 44px; padding: 8px 0 8px 7px; font-size: 13.5px; border-radius: 13px; }
+.ep-send { flex: 0 0 auto; min-height: 44px; padding: 0 11px; border-radius: 13px; font-size: 13.5px; }
 .ep-chips { margin-top: 6px; gap: 6px; }
-.ep-chip { min-height: 32px; padding: 2px 10px; font-size: 12px; border-radius: 999px; }
+.ep-chip { min-height: 30px; padding: 2px 9px; font-size: 11.5px; border-radius: 999px; }
 .ep-list { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
-.ep-item { display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 11px; background: #fff; border: 1px solid var(--line); font-size: 13px; font-weight: 800; color: var(--ink-soft); }
+.ep-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 11px; background: #fff; border: 1px solid var(--line); font-size: 12.5px; font-weight: 800; color: var(--ink-soft); }
 .ep-item .ep-ico { flex: 0 0 auto; }
 .ep-item .ep-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ep-item .ep-star { flex: 0 0 auto; font-size: 11.5px; font-weight: 900; color: var(--gold-deep); white-space: nowrap; }
+.ep-item .ep-star { flex: 0 0 auto; font-size: 11px; font-weight: 900; color: var(--gold-deep); white-space: nowrap; }
 .ep-item.is-ok { background: #F0FBF4; border-color: #B7E6C9; color: #166534; }
 .ep-item.is-ok .ep-star { color: #166534; }
 .ep-item.is-no { opacity: .75; }
-.ep-wait { margin: 5px 2px 0; font-size: 12px; font-weight: 800; color: var(--blue-600); }
+.ep-wait { margin: 5px 2px 0; font-size: 11.5px; font-weight: 800; color: var(--blue-600); }
 
 /* ── v32: 별 선물 · 응원 블럭 ── */
 .gift-block { margin-top: 12px; padding-top: 10px; border-top: 1.5px dashed var(--line-strong); }
