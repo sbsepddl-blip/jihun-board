@@ -1,4 +1,4 @@
-/* 지훈이 하루 보드 · app.js (v32)
+/* 지훈이 하루 보드 · app.js (v34)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
@@ -6,12 +6,17 @@
  * v8 업그레이드:
  *  - 일정 탭: '준비물' 소그룹 개편 + '한 달 모아보기' 별 보드 달력
  *  - 숙제 탭: '숙제 & 할일' (경필쓰기·소마·알림장 / 아침 영양제·정리·책상 / 집안일 돕기)
- *  - 미션 탭: '미션 & 게임' (규칙 요약·제안, 보상 요청, 캡슐 뽑기 머신, 56종 도감, 1판 미니게임 3종)
+ *  - 미션 탭: '미션 & 게임' (규칙 요약·제안, 보상 요청, 캡슐 뽑기 머신, 56종 도감, 1판 미니게임 4종)
+ * v34 업그레이드:
+ *  - 빙고 3×3 제거 → 스도쿠(Lv.1 4×4 · Lv.2 6×6 · Lv.3 9×9) · 네모네모로직(Lv.1 5×5 · Lv.2 7×7 · Lv.3 10×10) 추가
+ *  - 몹 배틀 → 실시간 오토배틀(같은 몹 1마리씩 + 100코인 · 소환 쿨타임 · 적 처치 +50코인 · 3분 타이머 · 저장/이어하기)
+ *  - 상단 헤더 🔄 새로고침(업데이트 반영) 버튼
  */
 (function () {
   'use strict';
 
   var CFG = window.JI_HOME_CONFIG || {};
+  var APP_VERSION = 'v34';
   var STORE_KEY = 'jihoon-board-state-v2';
   var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   var DAY_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
@@ -65,6 +70,9 @@
       starGifts: [],
       rules: [],
       gameHistory: [],
+      /* v34: 게임 해금 레벨(스도쿠·네모네모로직) + 저장된 몹 배틀 */
+      gameProgress: { sudoku: 1, nonogram: 1 },
+      mobBattle: null,
       schedule: [
         { id: 'sc-school', kind: 'school', title: '신곡초등학교', place: '2학년 2반', days: WEEKDAYS.slice(), start: '08:20', end: '', back: '', memo: '', startDate: '', endDate: '2026-12-30', skipDates: [] },
         { id: 'sc-after-com', kind: 'other', title: '방과후 창의컴퓨터', place: '제1컴퓨터실 2층', days: [1], start: '09:00', end: '10:20', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
@@ -287,6 +295,10 @@
     state.cardCost = Math.max(1, Math.min(99, parseInt(state.cardCost, 10) || 3));
     state.gameCost = Math.max(1, Math.min(99, parseInt(state.gameCost, 10) || 2));
     state.gameLock = state.gameLock !== false;
+    if (!state.gameProgress || typeof state.gameProgress !== 'object') state.gameProgress = {};
+    state.gameProgress.sudoku = Math.max(1, Math.min(3, parseInt(state.gameProgress.sudoku, 10) || 1));
+    state.gameProgress.nonogram = Math.max(1, Math.min(3, parseInt(state.gameProgress.nonogram, 10) || 1));
+    if (state.mobBattle && (typeof state.mobBattle !== 'object' || !Array.isArray(state.mobBattle.mobs) || !(state.mobBattle.remainingMs > 0))) state.mobBattle = null;
     if (!Array.isArray(state.cheers)) state.cheers = [];
   }
 
@@ -690,6 +702,9 @@
     else if (ui.view === 'mom') html = viewMom();
     else html = viewSchedule();
     root.innerHTML = html;
+    /* v34: 몹 배틀은 화면을 다시 그리지 않고 DOM을 직접 움직여요 */
+    if (ui.view === 'game' && ui.game && ui.game.type === 'mob' && ui.game.phase === 'play') mobMount();
+    else mobStopLoop();
     updateSyncBadge();
   }
 
@@ -2660,15 +2675,28 @@
       '<p class="draw-note">' + (can ? '내 별 <b>' + bal + '개</b> · 뽑으면 <b>+3 / +5 / +10 보너스 별</b> 이벤트!' : '별이 ' + (cost - bal) + '개 더 필요해요 · +3/+5/+10 보너스 이벤트!') + '</p></div>';
   }
 
-  /* ── 미니게임 카드 ── */
+  /* ── 미니게임 카드 (v34: 스도쿠 · 네모네모로직 · 미니 오목 · 몹 배틀) ── */
   var GAMES = [
-    { id: 'bingo', emoji: '🟦', title: '빙고 3×3', desc: '그림을 찾아 한 줄 먼저 만들기!' },
+    { id: 'sudoku', emoji: '🔢', title: '스도쿠', desc: '4×4 → 6×6 → 9×9 레벨 업!' },
+    { id: 'nonogram', emoji: '🧩', title: '네모네모로직', desc: '숫자 힌트로 숨은 그림 찾기!' },
     { id: 'omok', emoji: '⚫', title: '미니 오목 9×9', desc: '아주 쉬운 AI와 5목 한 판!' },
-    { id: 'mob', emoji: '👾', title: '몹 3마리 배틀', desc: '내 몹 3마리로 그리드 1판 클리어!' }
+    { id: 'mob', emoji: '👾', title: '몹 배틀', desc: '자동 전투! 3분 안에 적을 쓰러뜨려!' }
   ];
   function gameTitle(id) {
     var g = GAMES.filter(function (x) { return x.id === id; })[0];
     return g ? g.title : '미니게임';
+  }
+  /* ── v34: 게임 진행도(해금 레벨) ── */
+  function gameProgressOf(kind) {
+    if (!state.gameProgress || typeof state.gameProgress !== 'object') state.gameProgress = {};
+    var v = parseInt(state.gameProgress[kind], 10);
+    if (!(v >= 1 && v <= 3)) v = 1;
+    return v;
+  }
+  function unlockNextLevel(kind, lv) {
+    var cur = gameProgressOf(kind);
+    if (lv >= cur && lv < 3) { state.gameProgress[kind] = lv + 1; return true; }
+    return false;
   }
 
   function gameCardHTML() {
@@ -2688,10 +2716,21 @@
         '<small>별 ' + cost + '개로 1판 놀 수 있어요</small></div></div>';
     }
     var items = GAMES.map(function (g) {
+      var pill = open ? ('★' + cost + ' · 1판') : '🔒';
+      var desc = g.desc;
+      if (g.id === 'sudoku' || g.id === 'nonogram') {
+        var lv = gameProgressOf(g.id);
+        desc = g.desc + ' · Lv.' + lv;
+        if (open) pill = 'Lv.' + lv + ' · ★' + cost;
+      }
+      if (g.id === 'mob' && state.mobBattle && state.mobBattle.remainingMs > 0) {
+        desc = '저장된 전투 있음 · ' + mobTimeStr(state.mobBattle.remainingMs) + ' 남음';
+        if (open) pill = '▶ 이어하기';
+      }
       return '<button class="game-item' + (open ? '' : ' is-locked') + '" data-act="game" data-game="' + g.id + '">' +
         '<span class="game-item-emoji">' + g.emoji + '</span>' +
-        '<span class="game-item-text"><b>' + esc(g.title) + '</b><small>' + esc(g.desc) + '</small></span>' +
-        '<span class="game-item-cost">' + (open ? ('★' + cost + ' · 1판') : '🔒') + '</span></button>';
+        '<span class="game-item-text"><b>' + esc(g.title) + '</b><small>' + esc(desc) + '</small></span>' +
+        '<span class="game-item-cost">' + pill + '</span></button>';
     }).join('');
     return '<div class="card game-card"><div class="card-head"><h2 class="card-title"><span class="emo">🎮</span>미니게임</h2>' +
       '<span class="card-sub">1판 · 별 ' + cost + '개' + (lock ? ' · 숙제 잠금' : '') + '</span></div>' +
@@ -2872,10 +2911,75 @@
   }
 
   /* ─────────────────────────────────────────────
-   * 18. 1판 미니게임 (빙고 · 오목 · 몹 3마리 배틀)
+   * 18. 1판 미니게임 (v34: 스도쿠 · 네모네모로직 · 미니 오목 · 몹 배틀)
+   *     - 빙고 3×3 제거
+   *     - 스도쿠 Lv.1(4×4) / Lv.2(6×6) / Lv.3(9×9)
+   *     - 네모네모로직 Lv.1(5×5) / Lv.2(7×7) / Lv.3(10×10)
+   *     - 몹 배틀: 실시간 오토배틀(턴 없음 · 자동 이동/공격 · 3분 제한 · 이어하기)
    * ───────────────────────────────────────────── */
-  var BINGO_EMOJIS = ['⭐', '🐢', '🐶', '🍎', '🎈', '🐟', '🌟', '🚀', '🍀'];
-  var BINGO_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  var SUDOKU_LEVELS = [
+    { lv: 1, size: 4, boxR: 2, boxC: 2, shape: '4×4', title: 'Lv.1 · 4×4 입문', desc: '숫자 1~4 · 처음 해 보는 스도쿠' },
+    { lv: 2, size: 6, boxR: 2, boxC: 3, shape: '6×6', title: 'Lv.2 · 6×6 도전', desc: '숫자 1~6 · 2×3 박스' },
+    { lv: 3, size: 9, boxR: 3, boxC: 3, shape: '9×9', title: 'Lv.3 · 9×9 클래식', desc: '숫자 1~9 · 진짜 스도쿠!' }
+  ];
+  var NONO_LEVELS = [
+    { lv: 1, size: 5, shape: '5×5', title: 'Lv.1 · 5×5', desc: '하트 · 별 · 다이아 · 웃는 얼굴 · 고양이' },
+    { lv: 2, size: 7, shape: '7×7', title: 'Lv.2 · 7×7', desc: '집 · 고양이 · 우산 · 물고기 · 버섯 · 배' },
+    { lv: 3, size: 10, shape: '10×10', title: 'Lv.3 · 10×10', desc: '로켓 · 검 · 방패 · 성 · 공룡 · 왕관' }
+  ];
+  /* ── v34: 스도쿠 퍼즐 세트(고유해 검증 완료) ── */
+  var SUDOKU_SETS = {
+    4: [
+      { q: '0000300110020314', a: '4123324114322314' },
+      { q: '4200030200240001', a: '4213134231242431' },
+      { q: '0140300203240000', a: '2143341213244231' },
+      { q: '0204012003000402', a: '3214412323411432' },
+      { q: '0040040001204230', a: '1342241331244231' },
+      { q: '2304010004303000', a: '2314412314323241' },
+    ],
+    6: [
+      { q: '205600360400500060610004000246000050', a: '245613361425534162612534153246426351' },
+      { q: '032400500030314000020300003514000200', a: '132456546132314625625341263514451263' },
+      { q: '623005500060050120100000010030436000', a: '623415541362354126162543215634436251' },
+      { q: '600100043600020061561034000002005000', a: '652143143625324561561234416352235416' },
+      { q: '356240004306030102000400503020000000', a: '356241124356435162261435513624642513' },
+      { q: '002050000203064520010436500000006005', a: '632154451263364521215436543612126345' },
+    ],
+    9: [
+      { q: '000001520008060000240890700090100800320070604875002031030004069080309047010020300', a: '967431528158267493243895716694153872321978654875642931732584169586319247419726385' },
+      { q: '500391004600008020070640050400060910710924008300800400805130007007000301030200040', a: '582391764694578123173642859458763912716924538329815476845136297267459381931287645' },
+      { q: '600000325730600000004380000500000734263004008080003260040856170100000080056001403', a: '618947325735612849924385617591268734263174958487593261349856172172439586856721493' },
+      { q: '000000008874090600002500901403605780700004512018700060041000800005087400000046130', a: '159463278874291653362578941423615789796834512518729364641352897935187426287946135' },
+      { q: '000000732190830000000620100805340007000215003030009400059060304084070205320408000', a: '468591732192837546573624198815346927947215863236789451759162384684973215321458679' },
+    ],
+  };
+  /* ── v34: 네모네모로직 픽셀 그림(힌트 고유해 검증 완료) ── */
+  var NONO_SETS = {
+    5: [
+      { name: '하트', c: '#FF7EA8', g: ['.#.#.','#####','#####','.###.','..#..'] },
+      { name: '다이아', c: '#60A5FA', g: ['..#..','.###.','#####','.###.','..#..'] },
+      { name: '별', c: '#FBBF24', g: ['..#..','..#..','#####','.###.','.#.#.'] },
+      { name: '웃는 얼굴', c: '#FACC15', g: ['#####','#...#','#.#.#','#...#','.###.'] },
+      { name: '고양이', c: '#FB923C', g: ['#...#','#####','#.#.#','#####','.###.'] },
+    ],
+    7: [
+      { name: '집', c: '#60A5FA', g: ['...#...','..###..','.#####.','#######','.#...#.','.#.#.#.','.#...#.'] },
+      { name: '고양이', c: '#FB923C', g: ['#.....#','##...##','#######','#.#.#.#','#######','.#####.','..#.#..'] },
+      { name: '우산', c: '#A78BFA', g: ['...#...','..###..','.#####.','#######','...#...','...#...','...#...'] },
+      { name: '물고기', c: '#38BDF8', g: ['...#...','..###.#','.######','#######','.######','..###.#','...#...'] },
+      { name: '버섯', c: '#F87171', g: ['..###..','.#####.','#######','.#...#.','..###..','..###..','..###..'] },
+      { name: '배', c: '#34D399', g: ['...#...','...#...','...#...','...#...','.#####.','#######','.#####.'] },
+    ],
+    10: [
+      { name: '로켓', c: '#F97316', g: ['....##....','...####...','...#..#...','...####...','...####...','..######..','.##.##.##.','.#..##..#.','....##....','...####...'] },
+      { name: '검', c: '#64748B', g: ['....##....','....##....','....##....','....##....','....##....','...####...','.########.','....##....','....##....','....##....'] },
+      { name: '방패', c: '#3B82F6', g: ['##########','##########','###.##.###','###.##.###','##########','##########','.########.','.########.','..######..','...####...'] },
+      { name: '성', c: '#8B5CF6', g: ['#.##..##.#','#.##..##.#','##########','##########','####..####','####..####','##########','##########','.########.','..####....'] },
+      { name: '공룡', c: '#22C55E', g: ['..###.....','.#####....','.#.#.##...','.#####....','..#####...','...#####..','...####...','..#..#....','..#..#....','.##..##...'] },
+      { name: '왕관', c: '#F59E0B', g: ['#..#..#..#','##.#..#.##','##########','##########','##.####.##','##.####.##','##########','##########','.########.','##########'] },
+    ],
+  };
+
   function shuffleArr(a) {
     for (var i = a.length - 1; i > 0; i--) {
       var j = Math.floor(Math.random() * (i + 1));
@@ -2883,62 +2987,45 @@
     }
     return a;
   }
-  function bingoLineCount(marked) {
-    return BINGO_LINES.filter(function (l) { return l.every(function (i) { return marked[i]; }); }).length;
-  }
-  function bingoPickTarget(g) {
-    var open = [];
-    for (var i = 0; i < 9; i++) if (!g.marked[i]) open.push(i);
-    if (!open.length) return -1;
-    return open[Math.floor(Math.random() * open.length)];
-  }
 
-  function createGame(type) {
-    var cost = state.gameCost;
-    if (type === 'bingo') {
-      var g = {
-        type: 'bingo', cost: cost, cells: shuffleArr(BINGO_EMOJIS.slice()),
-        marked: [false, false, false, false, false, false, false, false, false],
-        target: 0, lines: 0, done: false, won: false, summary: ''
-      };
-      g.target = bingoPickTarget(g);
-      return g;
+  function createGame(type, cost) {
+    cost = (cost == null) ? state.gameCost : cost;
+    if (type === 'sudoku') {
+      return { type: 'sudoku', cost: cost, phase: 'select', lvIdx: 0, lv: 1, size: 4, boxR: 2, boxC: 2,
+        values: [], given: [], solution: [], sel: -1, done: false, won: false, summary: '', historyId: '' };
+    }
+    if (type === 'nonogram') {
+      return { type: 'nonogram', cost: cost, phase: 'select', lvIdx: 0, lv: 1, size: 5,
+        sol: [], marks: [], mode: 'fill', puzzleName: '', color: '#60A5FA', done: false, won: false, summary: '', historyId: '' };
     }
     if (type === 'omok') {
       var board = [];
       for (var i = 0; i < 81; i++) board.push(0);
-      return { type: 'omok', cost: cost, board: board, turn: 1, done: false, won: false, summary: '' };
+      return { type: 'omok', cost: cost, board: board, turn: 1, done: false, won: false, summary: '', historyId: '' };
     }
     if (type === 'mob') {
-      var ownedMobs = CARDS.filter(function (c) { return c.type === 'mob' && ownedCount(c.id) > 0; })
-        .sort(function (a, b) { return b.atk - a.atk; });
-      var pick = ownedMobs.slice(0, 3).slice();
-      var defaults = ['slime', 'fox', 'dragon'];
-      var dk = 0;
-      while (pick.length < 3 && dk < defaults.length) {
-        var d = cardById(defaults[dk++]);
-        if (!d) continue;
-        if (pick.some(function (p) { return p.id === d.id; })) continue;
-        pick.push(d);
-      }
-      var cols = [0, 2, 4];
-      var mobs = pick.map(function (c, i) {
-        return {
-          cardId: c.id, name: c.name, isDefault: ownedCount(c.id) === 0, col: cols[i],
-          hp: 24, maxHp: 24, atk: 5 + Math.round(c.atk * 0.7), alive: true
-        };
-      });
-      var enemyDefs = [
-        { name: '그림자 슬라임', emoji: '👾', hp: 8, atk: 3 },
-        { name: '배트', emoji: '🦇', hp: 10, atk: 3 },
-        { name: '꼬마 유령', emoji: '👻', hp: 12, atk: 3 }
-      ];
-      var enemies = enemyDefs.map(function (e, i) {
-        return { name: e.name, emoji: e.emoji, col: cols[i], hp: e.hp, maxHp: e.hp, atk: e.atk, alive: true };
-      });
-      return { type: 'mob', cost: cost, mobs: mobs, enemies: enemies, turn: 1, done: false, won: false, summary: '', lastMsg: '내 차례! 공격할 몹을 눌러 보세요.' };
+      state.mobBattle = null;
+      return { type: 'mob', cost: cost, phase: 'play', battle: mobNewBattle(), done: false, won: false, summary: '', historyId: '' };
     }
     return null;
+  }
+
+  function recordGameResult(g, result, summary) {
+    if (!Array.isArray(state.gameHistory)) state.gameHistory = [];
+    var entry = null;
+    for (var i = 0; i < state.gameHistory.length; i++) {
+      if (state.gameHistory[i] && g.historyId && state.gameHistory[i].id === g.historyId) { entry = state.gameHistory[i]; break; }
+    }
+    if (!entry) {
+      entry = { id: g.historyId || uid('game'), game: g.type, title: gameTitle(g.type), cost: g.cost || 0,
+        date: todayKey(), at: new Date().toISOString(), result: '', summary: '' };
+      state.gameHistory.unshift(entry);
+      if (state.gameHistory.length > 30) state.gameHistory = state.gameHistory.slice(0, 30);
+    }
+    entry.result = result;
+    entry.summary = summary || '';
+    entry.at = new Date().toISOString();
+    return entry;
   }
 
   function startGame(id) {
@@ -2946,13 +3033,23 @@
       toast('숙제를 다 해야 게임이 열려요! 숙제 ' + hwLeftToday() + '개 남았어요');
       return;
     }
+    /* v34: 저장된 몹 배틀이 있으면 별을 쓰기 전에 '이어서 하기 / 새 게임' 선택 */
+    if (id === 'mob' && state.mobBattle && state.mobBattle.remainingMs > 0) {
+      ui.game = { type: 'mob-resume', cost: state.gameCost };
+      ui.view = 'game';
+      render();
+      window.scrollTo({ top: 0 });
+      return;
+    }
     var cost = state.gameCost;
     if (starBalance() < cost) { toast('별이 ' + (cost - starBalance()) + '개 더 필요해요'); return; }
-    var g = createGame(id);
+    var g = createGame(id, cost);
     if (!g) return;
     takeStars(cost);
     if (!Array.isArray(state.gameHistory)) state.gameHistory = [];
-    state.gameHistory.unshift({ id: uid('game'), game: id, title: gameTitle(id), cost: cost, date: todayKey(), at: new Date().toISOString(), result: '', summary: '' });
+    var hid = uid('game');
+    g.historyId = hid;
+    state.gameHistory.unshift({ id: hid, game: id, title: gameTitle(id), cost: cost, date: todayKey(), at: new Date().toISOString(), result: '', summary: '' });
     if (state.gameHistory.length > 30) state.gameHistory = state.gameHistory.slice(0, 30);
     ui.game = g;
     ui.view = 'game';
@@ -2962,15 +3059,14 @@
 
   function endGame(g, won, summary) {
     g.done = true; g.won = !!won; g.summary = summary || '';
-    if (state.gameHistory && state.gameHistory[0]) {
-      state.gameHistory[0].result = won ? 'win' : 'done';
-      state.gameHistory[0].summary = g.summary;
-    }
+    recordGameResult(g, won ? 'win' : 'done', g.summary);
     save(); render();
     if (won) confetti(window.innerWidth / 2, window.innerHeight * 0.3, 30);
   }
 
   function closeGame() {
+    if (ui.game && ui.game.type === 'mob' && ui.game.phase === 'play') mobSnapshot(ui.game);
+    mobStopLoop();
     ui.game = null;
     ui.view = 'mission';
     render();
@@ -2980,17 +3076,18 @@
   function viewGame() {
     var g = ui.game;
     if (!g) { ui.view = 'mission'; return viewMission(); }
-    if (g.done) return gameResultHTML(g);
-    if (g.type === 'bingo') return bingoHTML(g);
-    if (g.type === 'omok') return omokHTML(g);
-    if (g.type === 'mob') return mobHTML(g);
+    if (g.type === 'sudoku') return sudokuViewHTML(g);
+    if (g.type === 'nonogram') return nonoViewHTML(g);
+    if (g.type === 'mob-resume') return mobResumeHTML(g);
+    if (g.type === 'mob') return g.phase === 'done' ? gameResultHTML(g) : mobHTML(g);
+    if (g.type === 'omok') return g.done ? gameResultHTML(g) : omokHTML(g);
     return '';
   }
 
   function gameResultHTML(g) {
-    var title = g.type === 'bingo' ? (g.won ? '빙고 성공! 🎉' : '1판 끝!')
-      : g.type === 'omok' ? (g.won ? '오목 승리! 🎉' : '1판 끝! 도전 완료')
-      : (g.won ? '몹 배틀 승리! 🎉' : '1판 끝! 도전 완료');
+    var title = g.resultTitle || (g.type === 'omok' ? (g.won ? '오목 승리! 🎉' : '1판 끝! 도전 완료')
+      : g.type === 'mob' ? (g.won ? '몹 배틀 승리! 🎉' : '시간 종료! 아쉽게 졌어요')
+      : (g.won ? '1판 클리어! 🎉' : '1판 끝! 도전 완료'));
     return '<div class="card game-result">' +
       '<div class="game-result-emoji">' + (g.won ? '🏆' : '🎯') + '</div>' +
       '<h2>' + esc(title) + '</h2>' +
@@ -3000,38 +3097,309 @@
       '<p class="hint center">다시 하려면 별을 다시 쓰면 돼요!</p></div>';
   }
 
-  /* ── 빙고 3×3 ── */
-  function bingoHTML(g) {
-    var cells = g.cells.map(function (e, i) {
-      var on = g.marked[i];
-      return '<button class="bingo-cell' + (on ? ' is-marked' : '') + '" data-act="bingo-cell" data-i="' + i + '">' +
-        '<span class="bingo-emoji">' + e + '</span>' + (on ? '<span class="bingo-stamp">✓</span>' : '') + '</button>';
+  /* ── 레벨 선택 공통 ── */
+  function levelListHTML(levels, unlocked, act) {
+    return levels.map(function (L) {
+      var lock = L.lv > unlocked;
+      return '<button class="lv-item' + (lock ? ' is-locked' : '') + '" data-act="' + act + '" data-lv="' + L.lv + '"' + (lock ? ' disabled' : '') + '>' +
+        '<span class="lv-badge">' + esc(L.shape) + '</span>' +
+        '<span class="lv-text"><b>' + esc(L.title) + '</b><small>' + esc(L.desc) + '</small></span>' +
+        '<span class="lv-state">' + (lock ? '🔒 잠김' : '도전! ▶') + '</span></button>';
     }).join('');
-    return '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">🟦</span>빙고 3×3</h2>' +
-      '<span class="card-sub">1판 · ★' + g.cost + '</span></div>' +
-      '<p class="game-tip">위에 나온 그림을 보드에서 찾아 누르면 스탬프! 한 줄이 되면 빙고!</p></div>' +
-      '<div class="card bingo-card">' +
-        '<div class="bingo-call"><span class="bc-label">찾아 보세요</span>' +
-        '<span class="bc-emoji" id="bingoCall">' + (g.target >= 0 ? g.cells[g.target] : '🎉') + '</span></div>' +
-        '<div class="bingo-grid">' + cells + '</div>' +
-        '<p class="hint center">' + g.lines + '줄 완성</p>' +
+  }
+
+  /* ─────────────────────────────────────────────
+   * 18-1. 스도쿠 (Lv.1 4×4 · Lv.2 6×6 · Lv.3 9×9)
+   * ───────────────────────────────────────────── */
+  function sudokuStartLevel(g, lvIdx) {
+    var L = SUDOKU_LEVELS[lvIdx];
+    if (!L) return;
+    var set = SUDOKU_SETS[L.size] || [];
+    var pick = set[Math.floor(Math.random() * set.length)] || { q: '', a: '' };
+    var n = L.size, i;
+    g.lvIdx = lvIdx; g.lv = L.lv; g.size = n; g.boxR = L.boxR; g.boxC = L.boxC;
+    g.values = []; g.given = []; g.solution = [];
+    for (i = 0; i < n * n; i++) {
+      var qc = parseInt(pick.q.charAt(i), 10) || 0;
+      g.solution.push(parseInt(pick.a.charAt(i), 10) || 0);
+      g.values.push(qc);
+      g.given.push(qc > 0);
+    }
+    g.sel = -1; g.phase = 'play'; g.done = false; g.won = false; g.summary = '';
+  }
+  function sudokuConflicts(g) {
+    var n = g.size, L = SUDOKU_LEVELS[g.lvIdx], bad = {}, v = g.values;
+    function markGroup(idxs) {
+      var seen = {};
+      idxs.forEach(function (i) { var x = v[i]; if (!x) return; (seen[x] = seen[x] || []).push(i); });
+      Object.keys(seen).forEach(function (k) {
+        var arr = seen[k];
+        if (arr.length > 1) arr.forEach(function (i) { if (!g.given[i]) bad[i] = true; });
+      });
+    }
+    var r, c, dr, dc;
+    for (r = 0; r < n; r++) { var row = []; for (c = 0; c < n; c++) row.push(r * n + c); markGroup(row); }
+    for (c = 0; c < n; c++) { var col = []; for (r = 0; r < n; r++) col.push(r * n + c); markGroup(col); }
+    for (var br = 0; br < n; br += L.boxR) {
+      for (var bc = 0; bc < n; bc += L.boxC) {
+        var box = [];
+        for (dr = 0; dr < L.boxR; dr++) for (dc = 0; dc < L.boxC; dc++) box.push((br + dr) * n + (bc + dc));
+        markGroup(box);
+      }
+    }
+    return bad;
+  }
+  function sudokuSolved(g) {
+    for (var i = 0; i < g.solution.length; i++) if (g.values[i] !== g.solution[i]) return false;
+    return true;
+  }
+  function sudokuGridHTML(g, readonly) {
+    var n = g.size, L = SUDOKU_LEVELS[g.lvIdx];
+    var sel = readonly ? -1 : g.sel;
+    var selVal = (sel >= 0) ? g.values[sel] : 0;
+    var bad = readonly ? {} : sudokuConflicts(g);
+    var cells = '';
+    for (var i = 0; i < n * n; i++) {
+      var r = Math.floor(i / n), c = i % n;
+      var v = g.values[i];
+      var cls = 'sdk-cell';
+      if (c !== n - 1 && (c + 1) % L.boxC === 0) cls += ' br-thick';
+      if (r !== n - 1 && (r + 1) % L.boxR === 0) cls += ' bb-thick';
+      if (g.given[i]) cls += ' is-given';
+      if (v) cls += ' is-filled';
+      if (sel === i) cls += ' is-sel';
+      if (v && selVal && v === selVal && sel !== i) cls += ' is-same';
+      if (v && bad[i]) cls += ' is-bad';
+      cells += '<button class="' + cls + '" data-act="sudoku-cell" data-i="' + i + '" aria-label="' + (r + 1) + '행 ' + (c + 1) + '열' + (readonly ? '' : ' 칸') + '">' + (v ? v : '') + '</button>';
+    }
+    return '<div class="sdk-grid sdk-n' + n + '" role="grid">' + cells + '</div>';
+  }
+  function sudokuViewHTML(g) {
+    var L = (g.phase === 'play' || g.phase === 'clear') ? SUDOKU_LEVELS[g.lvIdx] : null;
+    var unlocked = gameProgressOf('sudoku');
+    var head = '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">🔢</span>스도쿠</h2>' +
+      '<span class="card-sub">' + (L ? ('Lv.' + L.lv + ' · ' + L.shape + ' · ★' + g.cost) : ('★' + g.cost + ' · 1판')) + '</span></div>';
+    if (g.phase === 'select') {
+      return head + '<p class="game-tip">가로·세로·네모 박스에 1부터 차례대로 숫자를 한 번씩만! Lv.1부터 차례로 깨면 다음 레벨이 열려요.</p></div>' +
+        '<div class="card sdk-card"><div class="lv-list">' + levelListHTML(SUDOKU_LEVELS, unlocked, 'sudoku-pick') + '</div>' +
+        '<button class="btn btn-ghost btn-block" style="margin-top:10px" data-act="game-close">닫기</button></div>';
+    }
+    if (g.phase === 'clear') return sudokuClearHTML(g, head);
+    var n = g.size;
+    var digits = '';
+    for (var d = 1; d <= n; d++) digits += '<button class="sdk-key' + (g.sel >= 0 && g.values[g.sel] === d ? ' is-on' : '') + '" data-act="sudoku-num" data-n="' + d + '">' + d + '</button>';
+    return head + '<p class="game-tip">빈칸을 누르고 아래 숫자를 눌러 채워요. 같은 줄에 같은 숫자가 있으면 빨갛게 보여요!</p></div>' +
+      '<div class="card sdk-card">' +
+        sudokuGridHTML(g, false) +
+        '<div class="sdk-pad sdk-pad-n' + n + '"><div class="sdk-keys sdk-keys-n' + n + '">' + digits + '</div>' +
+        '<button class="sdk-key sdk-erase" data-act="sudoku-erase" aria-label="지우기">⌫</button></div>' +
+        '<div class="sdk-foot"><span class="sdk-progress" id="sdkProgress">빈칸 ' + sudokuEmptyCount(g) + '개 남음</span>' +
+        '<button class="btn btn-ghost btn-sm" data-act="sudoku-levels">레벨 선택</button></div>' +
       '</div>';
   }
-  function bingoTap(i) {
+  function sudokuEmptyCount(g) {
+    var n = 0;
+    for (var i = 0; i < g.values.length; i++) if (!g.values[i]) n++;
+    return n;
+  }
+  function sudokuClearHTML(g, head) {
+    var L = SUDOKU_LEVELS[g.lvIdx];
+    var next = SUDOKU_LEVELS[g.lvIdx + 1];
+    return head + '<p class="game-tip">완성했어요! 🎉</p></div>' +
+      '<div class="card game-result sdk-result">' +
+      '<div class="game-result-emoji">🏆</div>' +
+      '<h2>스도쿠 Lv.' + L.lv + ' 클리어!</h2>' +
+      '<p>' + esc(L.shape) + ' 스도쿠 완성!' + (next ? ' 다음 레벨 Lv.' + next.lv + '이 열렸어요!' : ' 9×9 클래식까지 모두 깼어요! 스도쿠 마스터! 🏅') + '</p>' +
+      '<div class="sdk-done-wrap">' + sudokuGridHTML(g, true) + '</div>' +
+      (next ? '<button class="btn btn-primary btn-lg btn-block" data-act="sudoku-next" data-lv="' + next.lv + '">다음 레벨 Lv.' + next.lv + ' (' + esc(next.shape) + ') 도전! →</button>' : '') +
+      '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="game-close">닫기</button>' +
+      '<p class="hint center">같은 1판 안에서 다음 레벨로 이어서 도전해요!</p></div>';
+  }
+  function sudokuPick(lv) {
     var g = ui.game;
-    if (!g || g.done || g.type !== 'bingo') return;
-    if (g.marked[i]) return;
-    if (i !== g.target) {
-      toast('앗, 다른 그림이에요! 찾아 보세요 🔍');
-      return;
-    }
-    g.marked[i] = true;
-    g.lines = bingoLineCount(g.marked);
-    burstFrom(document.querySelector('[data-act="bingo-cell"][data-i="' + i + '"]'));
-    if (g.lines > 0) { endGame(g, true, '한 줄 빙고! 3×3 한 판을 클리어했어요!'); return; }
-    if (g.marked.every(Boolean)) { endGame(g, true, '9칸 모두 스탬프! 1판 완료!'); return; }
-    g.target = bingoPickTarget(g);
+    if (!g || g.type !== 'sudoku') return;
+    if (lv < 1 || lv > 3) return;
+    if (lv > gameProgressOf('sudoku')) { toast('아직 잠긴 레벨이에요! 앞 레벨을 먼저 깨 주세요'); return; }
+    sudokuStartLevel(g, lv - 1);
     render();
+    window.scrollTo({ top: 0 });
+  }
+  function sudokuTapCell(i) {
+    var g = ui.game;
+    if (!g || g.type !== 'sudoku' || g.phase !== 'play') return;
+    g.sel = i;
+    render();
+  }
+  function sudokuNum(num) {
+    var g = ui.game;
+    if (!g || g.type !== 'sudoku' || g.phase !== 'play') return;
+    if (g.sel < 0) { toast('먼저 숫자를 넣을 빈칸을 눌러 주세요!'); return; }
+    if (g.given[g.sel]) { toast('이 칸은 처음부터 주어진 숫자예요'); return; }
+    g.values[g.sel] = num;
+    var bad = sudokuConflicts(g);
+    if (bad[g.sel]) toast('앗, 같은 줄에 ' + num + '이(가) 또 있어요!');
+    if (sudokuSolved(g)) { sudokuClear(g); return; }
+    save(); render();
+  }
+  function sudokuErase() {
+    var g = ui.game;
+    if (!g || g.type !== 'sudoku' || g.phase !== 'play') return;
+    if (g.sel < 0 || g.given[g.sel] || !g.values[g.sel]) return;
+    g.values[g.sel] = 0;
+    save(); render();
+  }
+  function sudokuClear(g) {
+    var L = SUDOKU_LEVELS[g.lvIdx];
+    g.phase = 'clear'; g.done = true; g.won = true;
+    g.summary = 'Lv.' + L.lv + ' ' + L.shape + ' 스도쿠 완성!';
+    unlockNextLevel('sudoku', L.lv);
+    recordGameResult(g, 'win', g.summary);
+    save(); render();
+    confetti(window.innerWidth / 2, window.innerHeight * 0.3, 30);
+  }
+
+  /* ─────────────────────────────────────────────
+   * 18-2. 네모네모로직 (Lv.1 5×5 · Lv.2 7×7 · Lv.3 10×10)
+   * ───────────────────────────────────────────── */
+  function nonoStartLevel(g, lvIdx) {
+    var L = NONO_LEVELS[lvIdx];
+    if (!L) return;
+    var arr = NONO_SETS[L.size] || [];
+    var pz = arr[Math.floor(Math.random() * arr.length)];
+    var n = L.size, r, c;
+    g.lvIdx = lvIdx; g.lv = L.lv; g.size = n;
+    g.puzzleName = pz.name; g.color = pz.c;
+    g.sol = []; g.marks = [];
+    for (r = 0; r < n; r++) {
+      for (c = 0; c < n; c++) {
+        g.sol.push(pz.g[r].charAt(c) === '#' ? 1 : 0);
+        g.marks.push(0);
+      }
+    }
+    g.mode = 'fill'; g.phase = 'play'; g.done = false; g.won = false; g.summary = '';
+  }
+  function nonoRunsOf(arr) {
+    var out = [], c = 0, i;
+    for (i = 0; i < arr.length; i++) {
+      if (arr[i]) c++;
+      else if (c) { out.push(c); c = 0; }
+    }
+    if (c) out.push(c);
+    return out.length ? out : [0];
+  }
+  function nonoCluesOf(g) {
+    var n = g.size, rc = [], cc = [], r, c, arr;
+    for (r = 0; r < n; r++) {
+      arr = [];
+      for (c = 0; c < n; c++) arr.push(g.sol[r * n + c]);
+      rc.push(nonoRunsOf(arr));
+    }
+    for (c = 0; c < n; c++) {
+      arr = [];
+      for (r = 0; r < n; r++) arr.push(g.sol[r * n + c]);
+      cc.push(nonoRunsOf(arr));
+    }
+    return { rows: rc, cols: cc };
+  }
+  function nonoBoardHTML(g) {
+    var n = g.size, cl = nonoCluesOf(g), marks = g.marks;
+    var r, c, arr;
+    var rowDone = [], colDone = [];
+    for (r = 0; r < n; r++) {
+      arr = [];
+      for (c = 0; c < n; c++) arr.push(marks[r * n + c] === 1 ? 1 : 0);
+      rowDone.push(nonoRunsOf(arr).join(',') === cl.rows[r].join(','));
+    }
+    for (c = 0; c < n; c++) {
+      arr = [];
+      for (r = 0; r < n; r++) arr.push(marks[r * n + c] === 1 ? 1 : 0);
+      colDone.push(nonoRunsOf(arr).join(',') === cl.cols[c].join(','));
+    }
+    var html = '<div class="nono-grid nono-n' + n + '" role="grid">';
+    html += '<div class="nono-corner"></div>';
+    for (c = 0; c < n; c++) {
+      html += '<div class="nono-cclue' + (colDone[c] ? ' is-done' : '') + '" data-col="' + c + '">' +
+        cl.cols[c].map(function (v) { return '<span>' + v + '</span>'; }).join('') + '</div>';
+    }
+    for (r = 0; r < n; r++) {
+      html += '<div class="nono-rclue' + (rowDone[r] ? ' is-done' : '') + '" data-row="' + r + '">' +
+        cl.rows[r].map(function (v) { return '<span>' + v + '</span>'; }).join('') + '</div>';
+      for (c = 0; c < n; c++) {
+        var i = r * n + c, m = marks[i];
+        html += '<button class="nono-cell' + (m === 1 ? ' is-fill' : m === 2 ? ' is-x' : '') + '" data-act="nono-cell" data-i="' + i + '" aria-label="' + (r + 1) + '행 ' + (c + 1) + '열"></button>';
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+  function nonoViewHTML(g) {
+    var L = (g.phase === 'play' || g.phase === 'clear') ? NONO_LEVELS[g.lvIdx] : null;
+    var unlocked = gameProgressOf('nonogram');
+    var head = '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">🧩</span>네모네모로직</h2>' +
+      '<span class="card-sub">' + (L ? ('Lv.' + L.lv + ' · ' + L.shape + ' · ★' + g.cost) : ('★' + g.cost + ' · 1판')) + '</span></div>';
+    if (g.phase === 'select') {
+      return head + '<p class="game-tip">위·왼쪽 숫자는 칠해야 하는 칸의 개수예요. 칠하기 / ✕ 표시를 골라 칸을 눌러 그림을 완성해요!</p></div>' +
+        '<div class="card nono-card"><div class="lv-list">' + levelListHTML(NONO_LEVELS, unlocked, 'nono-pick') + '</div>' +
+        '<button class="btn btn-ghost btn-block" style="margin-top:10px" data-act="game-close">닫기</button></div>';
+    }
+    if (g.phase === 'clear') return nonoClearHTML(g, head);
+    var filled = 0;
+    for (var k = 0; k < g.marks.length; k++) if (g.marks[k] === 1) filled++;
+    return head + '<p class="game-tip">숫자만큼 이어지는 칸을 칠해요. 힌트를 다 맞춘 줄은 흐리게 바뀌어요!</p></div>' +
+      '<div class="card nono-card">' +
+        '<div class="nono-modes">' +
+          '<button class="nono-mode' + (g.mode === 'fill' ? ' is-on' : '') + '" data-act="nono-mode" data-mode="fill">■ 칠하기</button>' +
+          '<button class="nono-mode' + (g.mode === 'x' ? ' is-on' : '') + '" data-act="nono-mode" data-mode="x">✕ 표시</button>' +
+        '</div>' +
+        nonoBoardHTML(g) +
+        '<div class="sdk-foot"><span class="sdk-progress" id="nonoProgress">' + filled + '칸 칠함</span>' +
+        '<button class="btn btn-ghost btn-sm" data-act="nono-levels">레벨 선택</button></div>' +
+      '</div>';
+  }
+  function nonoClearHTML(g, head) {
+    var next = NONO_LEVELS[g.lvIdx + 1];
+    var px = '<div class="nono-pixel" style="grid-template-columns:repeat(' + g.size + ',1fr)">' +
+      g.sol.map(function (v) { return '<i' + (v ? ' class="on" style="background:' + g.color + '"' : '') + '></i>'; }).join('') + '</div>';
+    return head + '<p class="game-tip">그림을 찾았어요! 🎉</p></div>' +
+      '<div class="card game-result nono-result">' +
+      '<div class="game-result-emoji">🎉</div>' +
+      '<h2>‘' + esc(g.puzzleName) + '’ 완성!</h2>' +
+      '<p>숨은 그림은 바로 ‘' + esc(g.puzzleName) + '’!' + (next ? ' 다음 레벨 Lv.' + next.lv + '이 열렸어요!' : ' 10×10까지 모두 완성! 네모네모로직 마스터! 🏅') + '</p>' +
+      '<div class="nono-reveal-wrap">' + px + '</div>' +
+      (next ? '<button class="btn btn-primary btn-lg btn-block" data-act="nono-next" data-lv="' + next.lv + '">다음 레벨 Lv.' + next.lv + ' (' + esc(next.shape) + ') 도전! →</button>' : '') +
+      '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="game-close">닫기</button>' +
+      '<p class="hint center">같은 1판 안에서 다음 레벨로 이어서 도전해요!</p></div>';
+  }
+  function nonoPick(lv) {
+    var g = ui.game;
+    if (!g || g.type !== 'nonogram') return;
+    if (lv < 1 || lv > 3) return;
+    if (lv > gameProgressOf('nonogram')) { toast('아직 잠긴 레벨이에요! 앞 레벨을 먼저 깨 주세요'); return; }
+    nonoStartLevel(g, lv - 1);
+    render();
+    window.scrollTo({ top: 0 });
+  }
+  function nonoTap(i) {
+    var g = ui.game;
+    if (!g || g.type !== 'nonogram' || g.phase !== 'play') return;
+    if (!(i >= 0 && i < g.marks.length)) return;
+    if (g.mode === 'fill') g.marks[i] = g.marks[i] === 1 ? 0 : 1;
+    else g.marks[i] = g.marks[i] === 2 ? 0 : 2;
+    var ok = true;
+    for (var k = 0; k < g.sol.length; k++) {
+      if ((g.marks[k] === 1 ? 1 : 0) !== g.sol[k]) { ok = false; break; }
+    }
+    if (ok) { nonoClear(g); return; }
+    save(); render();
+  }
+  function nonoClear(g) {
+    var L = NONO_LEVELS[g.lvIdx];
+    g.phase = 'clear'; g.done = true; g.won = true;
+    g.summary = 'Lv.' + L.lv + ' ‘' + g.puzzleName + '’ 완성!';
+    unlockNextLevel('nonogram', L.lv);
+    recordGameResult(g, 'win', g.summary);
+    save(); render();
+    confetti(window.innerWidth / 2, window.innerHeight * 0.3, 30);
   }
 
   /* ── 미니 오목 9×9 ── */
@@ -3121,90 +3489,396 @@
     }, 420);
   }
 
-  /* ── 몹 3마리 그리드 배틀 ── */
-  function mobHTML(g) {
-    var tiles = '';
-    for (var r = 0; r < 5; r++) {
-      for (var c = 0; c < 5; c++) {
-        var cls = 'mob-tile' + (((r + c) % 2) ? ' alt' : '') + (r === 4 ? ' is-ground' : '');
-        var inside = '';
-        if (r === 0) {
-          var en = null;
-          for (var e = 0; e < g.enemies.length; e++) if (g.enemies[e].col === c) en = g.enemies[e];
-          if (en && en.alive) {
-            inside = '<div class="mob-unit mob-enemy"><span class="mob-emoji">' + en.emoji + '</span>' +
-              '<span class="mob-hpbar"><i style="width:' + Math.max(0, Math.round(en.hp / en.maxHp * 100)) + '%"></i></span>' +
-              '<small>' + Math.max(0, en.hp) + '</small></div>';
-          }
+  /* ─────────────────────────────────────────────
+   * 18-3. 몹 배틀 — 실시간 오토배틀 (v34)
+   *   시작: 양쪽 똑같은 기본 몹 1마리 + 코인 100
+   *   킬 보상 +50코인 · 소환 쿨타임 1.8초 · 3분 타이머 · 저장/이어하기
+   * ───────────────────────────────────────────── */
+  var MOB_KINDS = {
+    basic: { id: 'basic', name: '초원 슬라임', short: '슬라임', cardId: 'slime', emoji: '🟢', cost: 40, hp: 60, atk: 8, range: 7.5, speed: 12, interval: 0.9 },
+    tank: { id: 'tank', name: '돌 골렘', short: '골렘', cardId: 'golem-stone', emoji: '🪨', cost: 60, hp: 130, atk: 5, range: 6.5, speed: 7.5, interval: 1.1 },
+    ranged: { id: 'ranged', name: '네모 해골 궁수', short: '궁수', cardId: 'skeleton', emoji: '🏹', cost: 80, hp: 45, atk: 15, range: 24, speed: 9, interval: 1.3 }
+  };
+  var MOB_ORDER = ['basic', 'tank', 'ranged'];
+  var MOB_BATTLE_MS = 180000;
+  var MOB_START_COINS = 100;
+  var MOB_KILL_COINS = 50;
+  var MOB_SUMMON_CD = 1800;
+  var MOB_INCOME_TICK = 4;      /* 1초마다 양쪽 모두 +4코인 (시작 1초는 100 그대로) */
+  var MOB_MAX_UNITS = 8;
+  var MOB_AI_THINK_MS = 1100;
+  var MOB_SAVE_EVERY_MS = 20000;
+
+  function mobTimeStr(ms) {
+    var s = Math.max(0, Math.ceil((ms || 0) / 1000));
+    return Math.floor(s / 60) + ':' + pad2(s % 60);
+  }
+  function mobMakeUnit(id, side, kind, x, y) {
+    var K = MOB_KINDS[kind] || MOB_KINDS.basic;
+    return { id: id, side: side, kind: kind, x: x, y: y, hp: K.hp, maxHp: K.hp, cd: 0.2 };
+  }
+  function mobNewBattle() {
+    return {
+      v: 1, remainingMs: MOB_BATTLE_MS,
+      coinsMe: MOB_START_COINS, coinsFoe: MOB_START_COINS,
+      killsMe: 0, killsFoe: 0,
+      cdMe: 0, cdFoe: 0, aiMs: 1200, autoSaveMs: MOB_SAVE_EVERY_MS, incMs: 1000, seq: 2,
+      mobs: [
+        mobMakeUnit(1, 'me', 'basic', 50, 84),
+        mobMakeUnit(2, 'foe', 'basic', 50, 16)
+      ]
+    };
+  }
+  function mobFixBattle(b) {
+    if (!b || typeof b !== 'object') b = mobNewBattle();
+    if (!Array.isArray(b.mobs)) b.mobs = [];
+    b.remainingMs = Math.max(0, +b.remainingMs || 0);
+    b.coinsMe = +b.coinsMe || 0; b.coinsFoe = +b.coinsFoe || 0;
+    b.killsMe = +b.killsMe || 0; b.killsFoe = +b.killsFoe || 0;
+    b.cdMe = +b.cdMe || 0; b.cdFoe = +b.cdFoe || 0;
+    b.aiMs = +b.aiMs || MOB_AI_THINK_MS; b.autoSaveMs = +b.autoSaveMs || MOB_SAVE_EVERY_MS;
+    if (!(b.incMs >= 0)) b.incMs = 1000;
+    b.seq = +b.seq || b.mobs.length;
+    b.mobs = b.mobs.filter(function (u) { return u && u.hp > 0 && MOB_KINDS[u.kind]; }).map(function (u) {
+      var K = MOB_KINDS[u.kind];
+      u.x = Math.max(4, Math.min(96, +u.x || 50));
+      u.y = Math.max(5, Math.min(95, +u.y || (u.side === 'me' ? 84 : 16)));
+      u.maxHp = +u.maxHp || K.hp; u.hp = Math.min(u.maxHp, +u.hp || K.hp); u.cd = +u.cd || 0;
+      return u;
+    });
+    return b;
+  }
+  function mobSnapshot(g) {
+    if (!g || g.type !== 'mob' || g.phase !== 'play' || !g.battle) return;
+    var b = clone(g.battle);
+    b.remainingMs = Math.max(0, Math.round(b.remainingMs));
+    delete b.autoSaveMs;
+    state.mobBattle = b;
+  }
+  function mobSnapshotIfPlaying() {
+    if (ui.game && ui.game.type === 'mob' && ui.game.phase === 'play') mobSnapshot(ui.game);
+  }
+
+  var mobTimer = null, mobLastTs = 0, mobEls = {}, mobArena = null, mobFxLayer = null;
+  function mobNowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  function mobStopLoop() {
+    if (mobTimer) { clearInterval(mobTimer); mobTimer = null; }
+    mobEls = {}; mobArena = null; mobFxLayer = null;
+  }
+  function mobStartLoop() {
+    if (mobTimer) return;
+    mobLastTs = mobNowMs();
+    mobTimer = setInterval(mobLoopStep, 60);
+  }
+  function mobSpawnEl(g, u) {
+    if (!mobArena) return;
+    var K = MOB_KINDS[u.kind] || MOB_KINDS.basic;
+    var card = typeof cardById === 'function' ? cardById(K.cardId) : null;
+    var el = document.createElement('div');
+    el.className = 'mobb-unit ' + (u.side === 'me' ? 'is-me' : 'is-foe');
+    el.setAttribute('data-uid', u.id);
+    el.innerHTML = '<span class="mobb-art">' + (card ? cardArtSVG(card) : K.emoji) + '</span>' +
+      '<span class="mobb-hp"><i></i></span>';
+    mobArena.appendChild(el);
+    mobEls[u.id] = el;
+    mobPlaceEl(u, el);
+  }
+  function mobPlaceEl(u, el) {
+    el.style.left = u.x.toFixed(2) + '%';
+    el.style.top = u.y.toFixed(2) + '%';
+    var bar = el.querySelector('.mobb-hp i');
+    if (bar) bar.style.width = Math.max(0, Math.min(100, Math.round(u.hp / u.maxHp * 100))) + '%';
+  }
+  function mobMount() {
+    var g = ui.game;
+    if (!g || g.type !== 'mob' || g.phase !== 'play' || !g.battle) return;
+    mobArena = document.getElementById('mobbArena');
+    mobFxLayer = document.getElementById('mobbFx');
+    if (!mobArena) return;
+    mobEls = {};
+    Array.prototype.forEach.call(mobArena.querySelectorAll('.mobb-unit'), function (n) { n.remove(); });
+    mobFixBattle(g.battle);
+    g.battle.mobs.forEach(function (u) { mobSpawnEl(g, u); });
+    mobSyncDom(g);
+    mobStartLoop();
+  }
+  function mobFloat(g, x, y, text, cls) {
+    if (!mobFxLayer || !mobFxLayer.isConnected) return;
+    var f = document.createElement('div');
+    f.className = 'mobb-float' + (cls ? ' ' + cls : '');
+    f.style.left = x + '%';
+    f.style.top = y + '%';
+    f.textContent = text;
+    mobFxLayer.appendChild(f);
+    setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 750);
+  }
+  function mobShot(from, to) {
+    if (!mobFxLayer || !mobFxLayer.isConnected) return;
+    var s = document.createElement('div');
+    s.className = 'mobb-shot';
+    s.style.left = from.x + '%';
+    s.style.top = from.y + '%';
+    mobFxLayer.appendChild(s);
+    requestAnimationFrame(function () { s.style.left = to.x + '%'; s.style.top = to.y + '%'; });
+    setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 170);
+  }
+  function mobFlash(g, target) {
+    var el = mobEls[target.id];
+    if (!el) return;
+    el.classList.remove('is-hit');
+    void el.offsetWidth;
+    el.classList.add('is-hit');
+    setTimeout(function () { if (el.classList.contains('is-hit')) el.classList.remove('is-hit'); }, 160);
+  }
+  function mobDist(a, b) {
+    var dx = a.x - b.x, dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function mobSummon(g, side, kind) {
+    var b = g.battle, K = MOB_KINDS[kind];
+    if (!K) return false;
+    var mine = side === 'me';
+    var alive = b.mobs.filter(function (x) { return x.side === side && x.hp > 0; }).length;
+    if (alive >= MOB_MAX_UNITS) return false;
+    if (mine) {
+      if (b.cdMe > 0) { toast('소환 쿨타임! ' + (b.cdMe / 1000).toFixed(1) + '초만 기다려 주세요'); return false; }
+      if (b.coinsMe < K.cost) { toast('코인이 ' + Math.ceil(K.cost - b.coinsMe) + '개 더 필요해요'); return false; }
+      b.coinsMe -= K.cost; b.cdMe = MOB_SUMMON_CD;
+    } else {
+      if (b.cdFoe > 0 || b.coinsFoe < K.cost) return false;
+      b.coinsFoe -= K.cost; b.cdFoe = MOB_SUMMON_CD;
+    }
+    var u = mobMakeUnit(++b.seq, side, kind, 18 + Math.random() * 64, mine ? (78 + Math.random() * 12) : (10 + Math.random() * 12));
+    b.mobs.push(u);
+    return u;
+  }
+  function mobAiThink(g) {
+    var b = g.battle;
+    if (b.cdFoe > 0) return;
+    var alive = b.mobs.filter(function (x) { return x.side === 'foe' && x.hp > 0; }).length;
+    if (alive >= MOB_MAX_UNITS - 1) return;
+    var kind = 'basic', r = Math.random();
+    if (b.coinsFoe >= MOB_KINDS.ranged.cost && r < 0.42) kind = 'ranged';
+    else if (b.coinsFoe >= MOB_KINDS.tank.cost && r < 0.72) kind = 'tank';
+    if (b.coinsFoe < MOB_KINDS[kind].cost) return;
+    mobSummon(g, 'foe', kind);
+  }
+  function mobKill(g, killer, victim) {
+    var b = g.battle;
+    if (killer.side === 'me') { b.killsMe++; b.coinsMe += MOB_KILL_COINS; }
+    else { b.killsFoe++; b.coinsFoe += MOB_KILL_COINS; }
+    mobFloat(g, victim.x, victim.y, '+' + MOB_KILL_COINS + '🪙', 'is-coin');
+    var el = mobEls[victim.id];
+    if (el && el.parentNode) { el.classList.add('is-down'); el.parentNode.removeChild(el); }
+    delete mobEls[victim.id];
+  }
+  function mobCombatStep(g, dt) {
+    var b = g.battle, mobs = b.mobs, i, j;
+    for (i = 0; i < mobs.length; i++) {
+      var u = mobs[i];
+      if (u.hp <= 0) continue;
+      var K = MOB_KINDS[u.kind] || MOB_KINDS.basic;
+      if (u.cd > 0) u.cd = Math.max(0, u.cd - dt);
+      var target = null, best = 1e9;
+      for (j = 0; j < mobs.length; j++) {
+        var v = mobs[j];
+        if (v.side === u.side || v.hp <= 0) continue;
+        var d = mobDist(u, v);
+        if (d < best) { best = d; target = v; }
+      }
+      if (!target) {
+        u.y += (u.side === 'me' ? -1 : 1) * K.speed * 0.35 * dt;
+        u.y = Math.max(6, Math.min(94, u.y));
+        continue;
+      }
+      if (best > K.range) {
+        var dx = target.x - u.x, dy = target.y - u.y;
+        var len = Math.sqrt(dx * dx + dy * dy) || 1;
+        var mv = K.speed * dt;
+        var px = 0, py = 0;
+        for (j = 0; j < mobs.length; j++) {
+          var w = mobs[j];
+          if (w === u || w.side !== u.side || w.hp <= 0) continue;
+          var ex = u.x - w.x, ey = u.y - w.y;
+          var ed = Math.sqrt(ex * ex + ey * ey);
+          if (ed > 0.01 && ed < 5.5) { px += ex / ed * (5.5 - ed); py += ey / ed * (5.5 - ed); }
         }
-        if (r === 4) {
-          var mi = -1;
-          for (var m = 0; m < g.mobs.length; m++) if (g.mobs[m].col === c) mi = m;
-          if (mi >= 0) {
-            var mob = g.mobs[mi];
-            var card = cardById(mob.cardId);
-            if (mob.alive) {
-              inside = '<button class="mob-unit mob-me" data-act="mob-hit" data-i="' + mi + '">' +
-                '<span class="mob-art">' + (card ? cardArtSVG(card) : '') + '</span>' +
-                '<span class="mob-hpbar"><i style="width:' + Math.max(0, Math.round(mob.hp / mob.maxHp * 100)) + '%"></i></span>' +
-                '<small>' + Math.max(0, mob.hp) + '</small></button>';
-            } else {
-              inside = '<div class="mob-unit mob-me is-down"><span class="mob-down">💤</span></div>';
-            }
-          }
+        u.x += dx / len * mv + px * dt * 5;
+        u.y += dy / len * mv + py * dt * 5;
+        u.x = Math.max(4, Math.min(96, u.x));
+        u.y = Math.max(5, Math.min(95, u.y));
+      } else if (u.cd <= 0) {
+        u.cd = K.interval;
+        target.hp -= K.atk;
+        mobFlash(g, target);
+        if (u.kind === 'ranged') mobShot(u, target);
+        mobFloat(g, target.x + (Math.random() * 6 - 3), target.y - 4, '-' + K.atk, 'is-dmg');
+        if (target.hp <= 0) {
+          target.hp = 0;
+          mobKill(g, u, target);
         }
-        tiles += '<div class="' + cls + '">' + inside + '</div>';
       }
     }
-    var team = g.mobs.map(function (m) {
-      return '<span class="mob-chip' + (m.alive ? '' : ' is-down') + '">' + esc(m.name) + ' <b>ATK ' + m.atk + '</b>' + (m.isDefault ? ' <i>기본</i>' : '') + '</span>';
+    var anyDead = false;
+    for (i = 0; i < mobs.length; i++) if (mobs[i].hp <= 0) { anyDead = true; break; }
+    if (anyDead) b.mobs = mobs.filter(function (x) { return x.hp > 0; });
+  }
+  function mobSyncDom(g) {
+    var b = g.battle;
+    if (!mobArena || !mobArena.isConnected) return;
+    var seen = {}, i;
+    for (i = 0; i < b.mobs.length; i++) {
+      var u = b.mobs[i];
+      if (u.hp <= 0) continue;
+      seen[u.id] = 1;
+      var el = mobEls[u.id];
+      if (!el) { mobSpawnEl(g, u); el = mobEls[u.id]; }
+      if (el) mobPlaceEl(u, el);
+    }
+    Object.keys(mobEls).forEach(function (k) {
+      if (!seen[k]) {
+        var e = mobEls[k];
+        if (e && e.parentNode) e.parentNode.removeChild(e);
+        delete mobEls[k];
+      }
+    });
+    var tm = document.getElementById('mobbTimer'); if (tm) tm.textContent = mobTimeStr(b.remainingMs);
+    var cm = document.getElementById('mobbCoinsMe'); if (cm) cm.textContent = Math.floor(b.coinsMe);
+    var cf = document.getElementById('mobbCoinsFoe'); if (cf) cf.textContent = Math.floor(b.coinsFoe);
+    var km = document.getElementById('mobbKillsMe'); if (km) km.textContent = b.killsMe;
+    var kf = document.getElementById('mobbKillsFoe'); if (kf) kf.textContent = b.killsFoe;
+    for (i = 0; i < MOB_ORDER.length; i++) {
+      var kind = MOB_ORDER[i];
+      var btn = document.querySelector('.mobb-buy[data-kind="' + kind + '"]');
+      if (!btn) continue;
+      var K = MOB_KINDS[kind];
+      var cool = b.cdMe > 0, poor = b.coinsMe < K.cost;
+      btn.classList.toggle('is-cool', cool);
+      btn.classList.toggle('is-poor', !cool && poor);
+      var cd = btn.querySelector('.mobb-buy-cd');
+      if (cd) cd.textContent = cool ? '⏳ ' + (b.cdMe / 1000).toFixed(1) + 's' : (poor ? '코인 부족' : '');
+    }
+  }
+  function mobLoopStep() {
+    var g = ui.game;
+    if (!g || g.type !== 'mob' || g.phase !== 'play' || !g.battle) { mobStopLoop(); return; }
+    var t = mobNowMs();
+    if (document.hidden) { mobLastTs = t; return; }
+    if (!document.getElementById('mobbArena')) { mobLastTs = t; return; }
+    var dtMs = t - mobLastTs;
+    mobLastTs = t;
+    if (dtMs <= 0) return;
+    if (dtMs > 250) dtMs = 250;
+    var b = g.battle, dt = dtMs / 1000;
+    b.remainingMs -= dtMs;
+    /* 1초마다 양쪽 코인 +4 (시작 직후 1초 동안은 100코인 그대로 보여요) */
+    b.incMs -= dtMs;
+    if (b.incMs <= 0) { b.incMs += 1000; b.coinsMe += MOB_INCOME_TICK; b.coinsFoe += MOB_INCOME_TICK; }
+    if (b.cdMe > 0) b.cdMe = Math.max(0, b.cdMe - dtMs);
+    if (b.cdFoe > 0) b.cdFoe = Math.max(0, b.cdFoe - dtMs);
+    b.aiMs -= dtMs;
+    if (b.aiMs <= 0) { b.aiMs = MOB_AI_THINK_MS; mobAiThink(g); }
+    mobCombatStep(g, dt);
+    b.autoSaveMs -= dtMs;
+    if (b.autoSaveMs <= 0) { b.autoSaveMs = MOB_SAVE_EVERY_MS; mobSnapshot(g); save(); }
+    mobSyncDom(g);
+    if (b.remainingMs <= 0) { b.remainingMs = 0; mobFinish(g); }
+  }
+  function mobFinish(g) {
+    var b = g.battle;
+    mobStopLoop();
+    g.phase = 'done'; g.done = true;
+    var won = b.killsMe > b.killsFoe;
+    g.won = won;
+    g.resultTitle = won ? '몹 배틀 승리! 🎉' : (b.killsMe === b.killsFoe ? '무승부! 🤝' : '시간 종료! 아쉽게 졌어요');
+    g.summary = '처치 나 ' + b.killsMe + ' : ' + b.killsFoe + ' 상대' + (won ? ' · 내가 더 많이 쓰러뜨렸어요!' : (b.killsMe === b.killsFoe ? ' · 팽팽한 무승부!' : ' · 다음엔 꼭 이겨 보자!'));
+    g.battle.remainingMs = 0;
+    state.mobBattle = null;
+    recordGameResult(g, won ? 'win' : 'done', g.summary);
+    save(); render();
+    if (won) confetti(window.innerWidth / 2, window.innerHeight * 0.3, 30);
+  }
+  function mobHTML(g) {
+    var b = g.battle;
+    var shop = MOB_ORDER.map(function (kind) {
+      var K = MOB_KINDS[kind];
+      var card = typeof cardById === 'function' ? cardById(K.cardId) : null;
+      return '<button class="mobb-buy" data-act="mob-summon" data-kind="' + kind + '">' +
+        '<span class="mobb-buy-art">' + (card ? cardArtSVG(card) : K.emoji) + '</span>' +
+        '<span class="mobb-buy-name">' + esc(K.short) + '</span>' +
+        '<span class="mobb-buy-cost">🪙' + K.cost + '</span>' +
+        '<span class="mobb-buy-cd"></span></button>';
     }).join('');
-    return '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">👾</span>몹 3마리 그리드 배틀</h2>' +
-      '<span class="card-sub">1판 · ★' + g.cost + '</span></div>' +
-      '<p class="game-tip">아래 내 몹 3마리를 눌러 공격! 같은 줄의 적을 모두 물리치면 1판 클리어!</p></div>' +
-      '<div class="card mob-card">' +
-        '<div class="mob-turn' + (g.turn === 1 ? ' is-me' : '') + '">' + esc(g.lastMsg || '') + '</div>' +
-        '<div class="mob-grid">' + tiles + '</div>' +
-        '<div class="mob-team">' + team + '</div>' +
+    return '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">👾</span>몹 배틀</h2>' +
+      '<span class="card-sub">1판 · ★' + g.cost + ' · 3분</span></div>' +
+      '<p class="game-tip">몹들이 스스로 움직이고 저절로 공격해요! 코인으로 몹을 소환하고 3분 동안 적을 더 많이 쓰러뜨리세요. 적 몹을 쓰러뜨리면 +50🪙!</p></div>' +
+      '<div class="card mobb-card">' +
+        '<div class="mobb-hud">' +
+          '<div class="mobb-hud-side is-me"><span class="mobb-hud-label">나</span><span class="mobb-coins">🪙 <b id="mobbCoinsMe">' + Math.floor(b.coinsMe) + '</b></span></div>' +
+          '<div class="mobb-timer" id="mobbTimer">' + mobTimeStr(b.remainingMs) + '</div>' +
+          '<div class="mobb-hud-side is-foe"><span class="mobb-coins">🪙 <b id="mobbCoinsFoe">' + Math.floor(b.coinsFoe) + '</b></span><span class="mobb-hud-label">상대</span></div>' +
+        '</div>' +
+        '<div class="mobb-arena" id="mobbArena">' +
+          '<div class="mobb-line"></div>' +
+          '<div class="mobb-side-tag is-foe">상대 진영</div>' +
+          '<div class="mobb-side-tag is-me">내 진영</div>' +
+          '<div class="mobb-fx" id="mobbFx"></div>' +
+        '</div>' +
+        '<div class="mobb-kills"><span class="is-me">내 처치 <b id="mobbKillsMe">' + b.killsMe + '</b></span><span class="mobb-vs">VS</span><span class="is-foe">상대 처치 <b id="mobbKillsFoe">' + b.killsFoe + '</b></span></div>' +
+        '<div class="mobb-shop">' + shop + '</div>' +
+        '<button class="btn btn-soft btn-block mobb-exit" data-act="mob-save-exit">💾 저장하고 나가기</button>' +
       '</div>';
   }
-  function mobTap(i) {
-    var g = ui.game;
-    if (!g || g.done || g.type !== 'mob' || g.turn !== 1) return;
-    var m = g.mobs[i];
-    if (!m || !m.alive) { toast('이미 쓰러진 몹이에요'); return; }
-    var t = null;
-    for (var k = 0; k < g.enemies.length; k++) if (g.enemies[k].alive && g.enemies[k].col === m.col) { t = g.enemies[k]; break; }
-    if (!t) t = g.enemies.filter(function (e) { return e.alive; }).sort(function (a, b) { return a.hp - b.hp; })[0];
-    if (!t) return;
-    t.hp -= m.atk;
-    g.lastMsg = m.name + ' 공격! ' + t.name + '에게 ' + m.atk + ' 피해!';
-    if (t.hp <= 0) { t.hp = 0; t.alive = false; g.lastMsg += ' 쓰러뜨렸어요! ✨'; }
-    if (!g.enemies.some(function (e) { return e.alive; })) { endGame(g, true, '적 3마리를 모두 물리쳤어요! 1판 클리어!'); return; }
-    g.turn = 2;
+  function mobResumeHTML(r) {
+    var sv = state.mobBattle || {};
+    var mine = (sv.mobs || []).filter(function (u) { return u.side === 'me'; }).length;
+    var foe = (sv.mobs || []).filter(function (u) { return u.side === 'foe'; }).length;
+    return '<div class="card game-head"><div class="card-head"><h2 class="card-title"><span class="emo">👾</span>몹 배틀</h2>' +
+      '<span class="card-sub">저장된 전투</span></div>' +
+      '<p class="game-tip">저장해 둔 전투가 있어요! 이어서 할까요, 처음부터 새로 할까요?</p></div>' +
+      '<div class="card mobb-resume">' +
+        '<div class="mobb-resume-art">👾</div>' +
+        '<h3>저장된 전투</h3>' +
+        '<div class="mobb-resume-stats">' +
+          '<span>⏱ 남은 시간 <b>' + mobTimeStr(sv.remainingMs || 0) + '</b></span>' +
+          '<span>⚔️ 처치 <b>나 ' + (sv.killsMe || 0) + ' : ' + (sv.killsFoe || 0) + ' 상대</b></span>' +
+          '<span>🪙 코인 <b>나 ' + Math.floor(sv.coinsMe || 0) + ' : ' + Math.floor(sv.coinsFoe || 0) + ' 상대</b></span>' +
+          '<span>👾 몹 <b>나 ' + mine + '마리 : ' + foe + '마리 상대</b></span>' +
+        '</div>' +
+        '<button class="btn btn-primary btn-lg btn-block" data-act="mob-resume">▶ 이어서 하기</button>' +
+        '<button class="btn btn-soft btn-block" style="margin-top:8px" data-act="mob-new">🔄 새 게임 시작 (★' + (r.cost != null ? r.cost : state.gameCost) + ')</button>' +
+        '<button class="btn btn-ghost btn-block" style="margin-top:8px" data-act="game-close">닫기</button>' +
+      '</div>';
+  }
+  function mobResume() {
+    var sv = state.mobBattle;
+    if (!sv || !Array.isArray(sv.mobs) || !(sv.remainingMs > 0)) { toast('저장된 전투가 없어요'); state.mobBattle = null; ui.game = null; ui.view = 'mission'; render(); return; }
+    var b = mobFixBattle(clone(sv));
+    b.autoSaveMs = MOB_SAVE_EVERY_MS;
+    ui.game = { type: 'mob', cost: state.gameCost, phase: 'play', battle: b, done: false, won: false, summary: '', historyId: '' };
+    ui.view = 'game';
     render();
-    var gameRef = g;
-    setTimeout(function () {
-      if (ui.game !== gameRef || gameRef.done) return;
-      var lines = [];
-      gameRef.enemies.forEach(function (e) {
-        if (!e.alive) return;
-        var m2 = null;
-        for (var k2 = 0; k2 < gameRef.mobs.length; k2++) if (gameRef.mobs[k2].alive && gameRef.mobs[k2].col === e.col) { m2 = gameRef.mobs[k2]; break; }
-        if (!m2) m2 = gameRef.mobs.filter(function (x) { return x.alive; }).sort(function (a, b) { return a.hp - b.hp; })[0];
-        if (!m2) return;
-        m2.hp -= e.atk;
-        if (m2.hp <= 0) { m2.hp = 0; m2.alive = false; lines.push(e.name + '가 ' + m2.name + '을(를) 쓰러뜨렸어요…'); }
-        else lines.push(e.name + ' 반격! ' + m2.name + '에게 ' + e.atk + ' 피해');
-      });
-      if (!gameRef.mobs.some(function (x) { return x.alive; })) {
-        endGame(gameRef, false, '내 몹 3마리가 모두 지쳤어요! 다음에 다시 도전!');
-        return;
-      }
-      gameRef.lastMsg = (lines.join(' · ') || '적이 반격했어요!') + ' → 내 차례!';
-      gameRef.turn = 1;
-      render();
-    }, 520);
+    window.scrollTo({ top: 0 });
+    toast('저장한 전투를 이어서 시작해요! ⚔️');
+  }
+  function mobPlayerSummon(kind) {
+    var g = ui.game;
+    if (!g || g.type !== 'mob' || g.phase !== 'play') return;
+    var u = mobSummon(g, 'me', kind);
+    if (!u) { return; }
+    if (mobArena) { mobSpawnEl(g, u); mobSyncDom(g); }
+    save();
+  }
+  function mobSaveExit() {
+    var g = ui.game;
+    if (!g || g.type !== 'mob' || g.phase !== 'play') { closeGame(); return; }
+    mobSnapshot(g);
+    mobStopLoop();
+    ui.game = null;
+    ui.view = 'mission';
+    save(); render();
+    window.scrollTo({ top: 0 });
+    toast('전투를 저장했어요! 다음에 이어서 할 수 있어요 💾', true);
   }
 
   /* ─────────────────────────────────────────────
@@ -4025,6 +4699,8 @@
 
     switch (act) {
       case 'tab':
+        mobSnapshotIfPlaying();
+        mobStopLoop();
         ui.view = el.getAttribute('data-tab');
         ui.doneOpen = false;
         ui.msDoneOpen = false;
@@ -4215,9 +4891,35 @@
       case 'week-next': ui.weekOffset = (ui.weekOffset || 0) + 1; render(); break;
       case 'game': startGame(el.getAttribute('data-game')); break;
       case 'game-close': closeGame(); break;
-      case 'bingo-cell': bingoTap(parseInt(el.getAttribute('data-i'), 10)); break;
+      case 'refresh': appRefresh(); break;
       case 'omok-cell': omokTap(parseInt(el.getAttribute('data-i'), 10)); break;
-      case 'mob-hit': mobTap(parseInt(el.getAttribute('data-i'), 10)); break;
+      /* v34: 스도쿠 */
+      case 'sudoku-pick': sudokuPick(parseInt(el.getAttribute('data-lv'), 10)); break;
+      case 'sudoku-next': sudokuPick(parseInt(el.getAttribute('data-lv'), 10)); break;
+      case 'sudoku-levels':
+        if (ui.game && ui.game.type === 'sudoku') { ui.game.phase = 'select'; ui.game.sel = -1; render(); }
+        break;
+      case 'sudoku-cell': sudokuTapCell(parseInt(el.getAttribute('data-i'), 10)); break;
+      case 'sudoku-num': sudokuNum(parseInt(el.getAttribute('data-n'), 10)); break;
+      case 'sudoku-erase': sudokuErase(); break;
+      /* v34: 네모네모로직 */
+      case 'nono-pick': nonoPick(parseInt(el.getAttribute('data-lv'), 10)); break;
+      case 'nono-next': nonoPick(parseInt(el.getAttribute('data-lv'), 10)); break;
+      case 'nono-levels':
+        if (ui.game && ui.game.type === 'nonogram') { ui.game.phase = 'select'; render(); }
+        break;
+      case 'nono-mode':
+        if (ui.game && ui.game.type === 'nonogram' && ui.game.phase === 'play') {
+          ui.game.mode = el.getAttribute('data-mode') === 'x' ? 'x' : 'fill';
+          render();
+        }
+        break;
+      case 'nono-cell': nonoTap(parseInt(el.getAttribute('data-i'), 10)); break;
+      /* v34: 몹 배틀(오토배틀) */
+      case 'mob-resume': mobResume(); break;
+      case 'mob-new': state.mobBattle = null; startGame('mob'); break;
+      case 'mob-summon': mobPlayerSummon(el.getAttribute('data-kind')); break;
+      case 'mob-save-exit': mobSaveExit(); break;
       case 'memo-done': memoAction(id, true); break;
       case 'memo-del': memoAction(id, false); break;
       case 'mom': openMom(); break;
@@ -4313,8 +5015,59 @@
     setInterval(rotateAlertStrip, ALERT_ROT_MS); // v27: 새 소식 알림 띠 3초마다 1줄 교차
 
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { render(); if (window.JiSync) window.JiSync.kick(); }
+      if (document.hidden) {
+        /* v34: 전투 도중 앱을 내려도 진행 상황을 저장 */
+        if (ui.game && ui.game.type === 'mob' && ui.game.phase === 'play') { mobSnapshot(ui.game); save(); }
+        return;
+      }
+      render(); if (window.JiSync) window.JiSync.kick();
     });
+    /* v34: 새로고침(업데이트 반영) 직후 안내 */
+    try {
+      if (window.sessionStorage.getItem('jb-just-updated')) {
+        window.sessionStorage.removeItem('jb-just-updated');
+        setTimeout(function () { toast('최신 버전으로 업데이트했어요! ✨', true); }, 400);
+      }
+    } catch (e) { /* 사파리 프라이빗 모드 등 */ }
+    try { console.log('[지훈이 하루 보드] ' + APP_VERSION); } catch (e) {}
+  }
+
+  /* ── v34: 🔄 새로고침(업데이트 반영) 버튼 ──
+   * 서비스워커 업데이트 확인 + 캐시 비우기 + Supabase 최신 상태 pull → 새로고침 */
+  function appRefresh() {
+    var btn = document.getElementById('refreshBtn');
+    if (btn) {
+      if (btn.classList.contains('is-spinning')) return;
+      btn.classList.add('is-spinning');
+    }
+    if (navigator.onLine === false) {
+      toast('인터넷이 연결돼 있지 않아요. 연결한 뒤에 다시 눌러 주세요');
+      if (btn) setTimeout(function () { btn.classList.remove('is-spinning'); }, 700);
+      return;
+    }
+    toast('업데이트 확인 중...');
+    var swP = Promise.resolve();
+    if ('serviceWorker' in navigator) {
+      swP = navigator.serviceWorker.getRegistration().then(function (reg) {
+        return reg ? reg.update() : null;
+      }).catch(function () { return null; });
+    }
+    var cacheP = Promise.resolve();
+    if (window.caches && window.caches.keys) {
+      cacheP = window.caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+      }).catch(function () {});
+    }
+    if (window.JiSync && window.JiSync.kick) { try { window.JiSync.kick(); } catch (e) { /* ignore */ } }
+    var went = false;
+    function go() {
+      if (went) return;
+      went = true;
+      try { window.sessionStorage.setItem('jb-just-updated', APP_VERSION); } catch (e) {}
+      window.location.reload();
+    }
+    Promise.all([swP, cacheP]).then(function () { setTimeout(go, 350); }, function () { setTimeout(go, 350); });
+    setTimeout(go, 2500); /* 안전장치: 무슨 일이 있어도 최신으로 다시 열기 */
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

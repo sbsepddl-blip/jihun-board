@@ -99,11 +99,11 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .brand-date { margin: 1px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
 
-.top-actions { display: flex; gap: 8px; }
+.top-actions { display: flex; gap: 6px; }
 
 .icon-btn {
-  min-width: 46px; height: 46px;
-  padding: 0 12px;
+  min-width: 44px; height: 46px;
+  padding: 0 10px;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 15px;
   background: var(--white);
@@ -113,6 +113,10 @@ button { cursor: pointer; border: 0; background: none; }
   box-shadow: var(--shadow-s);
 }
 .icon-btn:active { transform: scale(.96); }
+.refresh-btn svg { display: block; }
+.icon-btn.is-spinning { pointer-events: none; }
+.icon-btn.is-spinning svg { animation: jb-spin .7s linear infinite; }
+@keyframes jb-spin { to { transform: rotate(360deg); } }
 .icon-emoji { font-size: 20px; line-height: 1; }
 
 /* ── 3열 네모 메뉴 ───────────────────────── */
@@ -1211,17 +1215,6 @@ textarea.input { min-height: 76px; resize: vertical; }
 .game-result p { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink-soft); }
 .game-result-cost { margin: 14px 0 16px; display: inline-block; padding: 6px 14px; border-radius: 999px; background: var(--blue-50); border: 1px solid var(--line); font-size: 13px; font-weight: 800; color: var(--muted); }
 
-.bingo-card { text-align: center; }
-.bingo-call { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 12px; }
-.bc-label { font-size: 12.5px; font-weight: 800; color: var(--muted); }
-.bc-emoji { font-size: 48px; line-height: 1.1; }
-.bingo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 330px; margin: 0 auto; }
-.bingo-cell { position: relative; aspect-ratio: 1 / 1; border-radius: 18px; background: var(--blue-50); border: 2px solid var(--blue-100); display: grid; place-items: center; transition: transform .12s ease, background .15s ease; }
-.bingo-cell:active { transform: scale(.96); }
-.bingo-emoji { font-size: 34px; line-height: 1; }
-.bingo-cell.is-marked { background: #E7F3FF; border-color: var(--blue-400); }
-.bingo-stamp { position: absolute; right: 6px; bottom: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--blue-500); color: #fff; font-size: 14px; font-weight: 900; display: grid; place-items: center; }
-
 .omok-card { text-align: center; }
 .omok-turn { margin: 0 auto 10px; display: inline-block; padding: 6px 14px; border-radius: 999px; background: var(--blue-50); border: 1px solid var(--line); font-size: 13.5px; font-weight: 800; color: var(--ink-soft); }
 .omok-turn.is-me { background: var(--blue-500); border-color: var(--blue-500); color: #fff; }
@@ -1233,29 +1226,129 @@ textarea.input { min-height: 76px; resize: vertical; }
 .stone.is-black { background: radial-gradient(circle at 35% 30%, #5B7BA6, #12263D 70%); box-shadow: 0 1px 2px rgba(18, 38, 61, .35); }
 .stone.is-white { background: radial-gradient(circle at 35% 30%, #FFFFFF, #DCE8F5 70%); border: 1.5px solid #A8BFD8; }
 
-.mob-card { text-align: center; }
-.mob-turn { margin: 0 auto 10px; display: inline-block; padding: 6px 14px; border-radius: 999px; background: var(--blue-50); border: 1px solid var(--line); font-size: 13px; font-weight: 800; color: var(--ink-soft); max-width: 100%; }
-.mob-turn.is-me { background: var(--blue-500); border-color: var(--blue-500); color: #fff; }
-.mob-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; max-width: 340px; margin: 0 auto; padding: 8px; border-radius: 18px; background: linear-gradient(180deg, #EAF4FF 0%, #F7FBFF 60%, #E3F1FF 100%); border: 1.5px solid var(--blue-100); }
-.mob-tile { aspect-ratio: 1 / 1; border-radius: 10px; background: linear-gradient(180deg, #FFFFFF, #EDF5FF); border: 1px solid var(--line); box-shadow: 0 2px 0 #D5E6F7; display: grid; place-items: center; position: relative; }
-.mob-tile.alt { background: linear-gradient(180deg, #F7FBFF, #E7F2FF); }
-.mob-tile.is-ground { background: linear-gradient(180deg, #E3F0FF, #D3E6FA); box-shadow: 0 3px 0 #BFD9F2; }
-.mob-unit { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 100%; height: 100%; padding: 2px; }
-.mob-me { cursor: pointer; border-radius: 8px; }
-.mob-me:active { transform: scale(.94); }
-.mob-emoji { font-size: 24px; line-height: 1; }
-.mob-art { width: 32px; height: 32px; display: block; }
-.mob-art svg { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
-.mob-hpbar { width: 86%; height: 5px; border-radius: 999px; background: #DCE9F7; overflow: hidden; display: block; }
-.mob-hpbar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #60A5FA, #3B82F6); }
-.mob-enemy .mob-hpbar i { background: linear-gradient(90deg, #FBBF24, #F59E0B); }
-.mob-unit small { font-size: 9.5px; font-weight: 900; color: var(--ink-soft); line-height: 1; }
-.mob-unit.is-down .mob-down { font-size: 18px; opacity: .6; }
-.mob-team { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
-.mob-chip { font-size: 11.5px; font-weight: 800; color: var(--ink-soft); background: var(--blue-25); border: 1px solid var(--line-strong); border-radius: 999px; padding: 4px 9px; }
-.mob-chip b { color: var(--blue-700); }
-.mob-chip i { font-style: normal; font-size: 10px; color: var(--muted); }
-.mob-chip.is-down { opacity: .5; text-decoration: line-through; }
+/* ── v34: 레벨 선택 (스도쿠 · 네모네모로직) ─────────── */
+.lv-list { display: flex; flex-direction: column; gap: 8px; }
+.lv-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 66px; padding: 10px 14px; border-radius: 18px; background: var(--blue-25); border: 1.5px solid var(--line-strong); text-align: left; transition: transform .12s ease; }
+.lv-item:active { transform: scale(.985); }
+.lv-item.is-locked { opacity: .55; background: #F5F9FD; }
+.lv-badge { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 14px; background: var(--blue-100); color: var(--blue-700); display: grid; place-items: center; font-size: 13px; font-weight: 900; letter-spacing: -.02em; }
+.lv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lv-text b { font-size: 16.5px; font-weight: 900; letter-spacing: -.02em; }
+.lv-text small { font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.35; }
+.lv-state { flex: 0 0 auto; font-size: 12.5px; font-weight: 900; color: var(--blue-600); white-space: nowrap; }
+.lv-item.is-locked .lv-state { color: var(--muted); }
+
+/* ── v34: 스도쿠 ───────────────────────────── */
+.sdk-card { text-align: center; }
+.sdk-grid { display: grid; margin: 0 auto; border: 2.5px solid #8CC7FB; border-radius: 12px; overflow: hidden; background: #fff; touch-action: manipulation; }
+.sdk-n4 { grid-template-columns: repeat(4, 1fr); width: 100%; max-width: 268px; }
+.sdk-n6 { grid-template-columns: repeat(6, 1fr); width: 100%; max-width: 318px; }
+.sdk-n9 { grid-template-columns: repeat(9, 1fr); width: 100%; max-width: 340px; }
+.sdk-cell { position: relative; aspect-ratio: 1 / 1; border: 0; border-right: 1px solid #D7E8FA; border-bottom: 1px solid #D7E8FA; background: #fff; display: grid; place-items: center; padding: 0; font-weight: 800; color: var(--blue-600); transition: background .12s ease; }
+.sdk-cell.br-thick { border-right: 2.5px solid #8CC7FB; }
+.sdk-cell.bb-thick { border-bottom: 2.5px solid #8CC7FB; }
+.sdk-n4 .sdk-cell { font-size: 27px; }
+.sdk-n6 .sdk-cell { font-size: 22px; }
+.sdk-n9 .sdk-cell { font-size: 18px; }
+.sdk-cell.is-given { color: var(--ink); background: #F2F8FF; font-weight: 900; }
+.sdk-cell.is-same { background: #FFF3D1; }
+.sdk-cell.is-bad { color: #DC2626; background: #FDECEC; }
+.sdk-cell.is-sel { background: #D9ECFF; box-shadow: inset 0 0 0 2.5px var(--blue-500); z-index: 1; }
+.sdk-cell.is-sel.is-bad { background: #FCE0E0; }
+.sdk-pad { display: flex; align-items: stretch; gap: 8px; margin-top: 12px; }
+.sdk-keys { display: grid; gap: 5px; flex: 1; min-width: 0; }
+.sdk-keys-n4 { grid-template-columns: repeat(4, 1fr); }
+.sdk-keys-n6 { grid-template-columns: repeat(6, 1fr); }
+.sdk-keys-n9 { grid-template-columns: repeat(9, 1fr); }
+.sdk-key { height: 48px; border-radius: 14px; border: 1.5px solid var(--line-strong); background: var(--blue-25); font-size: 20px; font-weight: 900; color: var(--blue-700); display: grid; place-items: center; padding: 0; }
+.sdk-keys-n9 .sdk-key { font-size: 17px; border-radius: 11px; }
+.sdk-key:active { transform: scale(.94); }
+.sdk-key.is-on { background: var(--blue-500); color: #fff; border-color: var(--blue-500); }
+.sdk-key.sdk-erase { flex: 0 0 auto; width: 54px; background: #FFF4D6; border-color: #FBE3A5; color: var(--gold-deep); font-size: 20px; }
+.sdk-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.sdk-progress { font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.sdk-done-wrap { margin: 14px auto 16px; max-width: 290px; }
+.sdk-done-wrap .sdk-grid { border-color: var(--blue-400); }
+.sdk-done-wrap .sdk-cell { color: var(--blue-700); background: #F2F9FF; }
+
+/* ── v34: 네모네모로직 ─────────────────────── */
+.nono-card { text-align: center; }
+.nono-modes { display: flex; gap: 8px; justify-content: center; margin-bottom: 10px; }
+.nono-mode { flex: 0 0 auto; min-height: 46px; padding: 0 18px; border-radius: 14px; border: 1.5px solid var(--line-strong); background: var(--blue-25); font-size: 14.5px; font-weight: 900; color: var(--ink-soft); }
+.nono-mode.is-on { background: var(--blue-500); border-color: var(--blue-500); color: #fff; box-shadow: 0 4px 10px rgba(59, 130, 246, .28); }
+.nono-grid { display: grid; margin: 0 auto; border: 2px solid #8CC7FB; border-radius: 12px; overflow: hidden; background: #fff; touch-action: manipulation; }
+.nono-grid.nono-n5 { grid-template-columns: 34px repeat(5, 1fr); max-width: 276px; }
+.nono-grid.nono-n7 { grid-template-columns: 48px repeat(7, 1fr); max-width: 316px; }
+.nono-grid.nono-n10 { grid-template-columns: 40px repeat(10, 1fr); max-width: 100%; }
+.nono-corner { background: var(--blue-50); }
+.nono-cclue { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; padding: 3px 0; background: var(--blue-50); font-weight: 900; color: var(--blue-700); border-left: 1px solid #D7E8FA; line-height: 1.05; min-height: 28px; }
+.nono-rclue { display: flex; align-items: center; justify-content: flex-end; gap: 3px; padding: 0 5px 0 2px; background: var(--blue-50); font-weight: 900; color: var(--blue-700); border-top: 1px solid #D7E8FA; line-height: 1.05; }
+.nono-n5 .nono-cclue, .nono-n5 .nono-rclue { font-size: 13px; }
+.nono-n7 .nono-cclue, .nono-n7 .nono-rclue { font-size: 11px; }
+.nono-n10 .nono-cclue, .nono-n10 .nono-rclue { font-size: 9.5px; }
+.nono-cclue.is-done, .nono-rclue.is-done { color: #BCCDDD; }
+.nono-cell { position: relative; aspect-ratio: 1 / 1; border: 0; border-left: 1px solid #D7E8FA; border-top: 1px solid #D7E8FA; background: #fff; padding: 0; }
+.nono-cell.is-fill::after { content: ''; position: absolute; inset: 2px; border-radius: 4px; background: var(--blue-500); }
+.nono-cell.is-x::after { content: '✕'; position: absolute; inset: 0; display: grid; place-items: center; color: #A9C1D9; font-weight: 900; font-size: 15px; line-height: 1; }
+.nono-n7 .nono-cell.is-x::after { font-size: 12px; }
+.nono-n10 .nono-cell.is-x::after { font-size: 10px; }
+.nono-pixel { display: grid; gap: 2px; width: 230px; max-width: 80%; aspect-ratio: 1 / 1; margin: 14px auto 18px; }
+.nono-pixel i { border-radius: 4px; background: #EDF5FF; display: block; }
+.nono-pixel i.on { box-shadow: 0 2px 4px rgba(26, 71, 128, .12); }
+
+/* ── v34: 몹 배틀 (실시간 오토배틀) ───────────── */
+.mobb-card { text-align: center; }
+.mobb-hud { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.mobb-hud-side { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; min-width: 0; }
+.mobb-hud-side.is-me { justify-content: flex-start; }
+.mobb-hud-side.is-foe { justify-content: flex-end; }
+.mobb-hud-label { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; background: var(--blue-100); color: var(--blue-700); font-size: 12px; font-weight: 900; }
+.mobb-hud-side.is-foe .mobb-hud-label { background: #FFE8D4; color: #C2410C; }
+.mobb-coins { font-size: 13.5px; font-weight: 900; color: var(--gold-deep); white-space: nowrap; }
+.mobb-timer { flex: 0 0 auto; min-width: 76px; text-align: center; padding: 6px 10px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.mobb-arena { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 360px; border-radius: 20px; overflow: hidden; background: linear-gradient(180deg, #FFF1E6 0%, #F7FBFF 48%, #EAF4FF 100%); border: 1.5px solid var(--blue-100); }
+.mobb-line { position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed #C9DFF5; pointer-events: none; }
+.mobb-side-tag { position: absolute; left: 8px; font-size: 10.5px; font-weight: 900; color: rgba(194, 65, 12, .55); pointer-events: none; }
+.mobb-side-tag.is-foe { top: 6px; }
+.mobb-side-tag.is-me { bottom: 6px; color: rgba(37, 99, 235, .55); }
+.mobb-fx { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.mobb-unit { position: absolute; width: 17%; max-width: 60px; aspect-ratio: 1 / 1; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; transition: left .07s linear, top .07s linear; }
+.mobb-art { width: 82%; display: block; }
+.mobb-art svg { width: 100%; height: auto; image-rendering: pixelated; display: block; filter: drop-shadow(0 2px 2px rgba(26, 71, 128, .22)); }
+.mobb-unit.is-foe .mobb-art { filter: hue-rotate(165deg) saturate(1.2) drop-shadow(0 2px 2px rgba(154, 52, 18, .25)); }
+.mobb-unit.is-me .mobb-art { transform: scaleX(-1); }
+.mobb-hp { width: 82%; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .9); box-shadow: 0 0 0 1px #CFE3F7; overflow: hidden; display: block; margin-top: 2px; }
+.mobb-hp i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #60A5FA, #3B82F6); transition: width .12s linear; }
+.mobb-unit.is-foe .mobb-hp i { background: linear-gradient(90deg, #FDBA74, #F97316); }
+.mobb-unit.is-hit .mobb-art { animation: mobbHit .16s linear; }
+@keyframes mobbHit { 0% { opacity: 1; transform: scale(1); } 40% { opacity: .35; transform: scale(.86); filter: brightness(2.2) saturate(0); } 100% { opacity: 1; transform: scale(1); } }
+.mobb-float { position: absolute; transform: translate(-50%, -100%); font-size: 13px; font-weight: 900; pointer-events: none; animation: mobbFloat .75s ease-out forwards; white-space: nowrap; text-shadow: 0 1px 0 #fff; }
+.mobb-float.is-dmg { color: #DC2626; }
+.mobb-float.is-coin { color: #B7791F; font-size: 14px; }
+@keyframes mobbFloat { 0% { opacity: 0; margin-top: 6px; } 20% { opacity: 1; } 100% { opacity: 0; margin-top: -26px; } }
+.mobb-shot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: radial-gradient(circle, #FDE68A, #F59E0B); box-shadow: 0 0 6px rgba(245, 158, 11, .8); transition: left .12s linear, top .12s linear; pointer-events: none; }
+.mobb-kills { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 8px; font-size: 12.5px; font-weight: 800; color: var(--ink-soft); }
+.mobb-kills .is-me b { color: var(--blue-600); font-size: 14px; }
+.mobb-kills .is-foe b { color: #EA580C; font-size: 14px; }
+.mobb-vs { font-size: 11px; font-weight: 900; color: var(--muted); }
+.mobb-shop { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.mobb-buy { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 96px; padding: 8px 4px 7px; border-radius: 16px; background: var(--blue-25); border: 1.5px solid var(--line-strong); transition: transform .1s ease; }
+.mobb-buy:active { transform: scale(.96); }
+.mobb-buy-art { width: 36px; height: 36px; display: block; }
+.mobb-buy-art svg { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+.mobb-buy-name { font-size: 12.5px; font-weight: 900; color: var(--ink); }
+.mobb-buy-cost { font-size: 12px; font-weight: 900; color: var(--gold-deep); background: var(--gold-soft); border-radius: 999px; padding: 1px 8px; }
+.mobb-buy.is-poor { opacity: .55; }
+.mobb-buy.is-cool { border-color: var(--blue-300); }
+.mobb-buy-cd { position: absolute; inset: 0; border-radius: 14px; display: none; place-items: center; font-size: 12px; font-weight: 900; color: var(--blue-700); background: rgba(240, 247, 255, .88); }
+.mobb-buy.is-cool .mobb-buy-cd { display: grid; }
+.mobb-exit { margin-top: 10px; }
+.mobb-resume { text-align: center; padding-bottom: 18px; }
+.mobb-resume-art { font-size: 52px; line-height: 1; }
+.mobb-resume h3 { margin: 6px 0 10px; font-size: 19px; font-weight: 900; color: var(--blue-700); }
+.mobb-resume-stats { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 14px; }
+.mobb-resume-stats span { display: flex; justify-content: space-between; padding: 9px 14px; border-radius: 14px; background: var(--blue-50); border: 1px solid var(--line); font-size: 13px; font-weight: 800; color: var(--ink-soft); }
+.mobb-resume-stats b { color: var(--blue-700); font-weight: 900; }
 
 /* ── v8: 엄마 모드 알림 카드 ──────────────── */
 .alert-card { padding: 14px; border-radius: var(--radius-m); background: linear-gradient(160deg, #FFFFFF, #FFF8E8); border: 1.5px solid #FBE3A5; }
