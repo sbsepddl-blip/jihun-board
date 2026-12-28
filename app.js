@@ -23,7 +23,7 @@
   'use strict';
 
   var CFG = window.JI_HOME_CONFIG || {};
-  var APP_VERSION = 'v37';
+  var APP_VERSION = 'v38';
   var STORE_KEY = 'jihoon-board-state-v2';
   var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   var DAY_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
@@ -500,6 +500,8 @@
     return hwLeftFor(todayKey());
   }
   function gameOpen() {
+    /* v38: 엄마 모드에서는 숙제 완료 여부와 상관없이 게임을 항상 열어 준다 */
+    if (ui.momUnlocked) return true;
     if (!state.gameLock) return true;
     return hwLeftToday() === 0;
   }
@@ -681,7 +683,7 @@
     var tabs = [
       { id: 'schedule', label: '일정', icon: ICON.calendar, left: c.prepLeft, word: '준비물', badge: String(c.prepLeft) },
       { id: 'homework', label: '숙제', icon: ICON.homework, left: c.todoLeft, word: '할 일', badge: String(c.todoLeft) },
-      { id: 'mission', label: '미션', icon: ICON.mission, badge: '★' + bal, sub: open ? '게임 열림!' : '숙제 끝나면!', starBadge: true }
+      { id: 'mission', label: '미션', icon: ICON.mission, badge: '★' + bal, sub: open ? (ui.momUnlocked ? '엄마 모드' : '게임 열림!') : '숙제 끝나면!', starBadge: true }
     ];
     nav.innerHTML = tabs.map(function (t) {
       var active = ((t.id === 'schedule' && (ui.view === 'schedule' || ui.view === 'weekly' || ui.view === 'calendar')) ||
@@ -2771,10 +2773,14 @@
   function gameCardHTML() {
     var open = gameOpen();
     var lock = state.gameLock;
+    var mom = !!ui.momUnlocked;
     var cost = state.gameCost;
     var left = hwLeftToday();
     var lockHTML;
-    if (!open) {
+    if (mom) {
+      lockHTML = '<div class="game-open-banner"><span>👩</span><div><b>엄마 모드 — 게임 바로 열기 가능</b>' +
+        '<small>숙제와 상관없이 바로 놀 수 있어요 · 별 ' + cost + '개로 1판</small></div></div>';
+    } else if (!open) {
       lockHTML = '<div class="game-lock"><span class="game-lock-emoji">🔒</span><div><b>숙제를 다 해야 게임 열림!</b>' +
         '<small>오늘 숙제 ' + left + '개 남았어요. 숙제를 먼저 끝내자!</small></div></div>';
     } else if (lock) {
@@ -2802,7 +2808,7 @@
         '<span class="game-item-cost">' + pill + '</span></button>';
     }).join('');
     return '<div class="card game-card"><div class="card-head"><h2 class="card-title"><span class="emo">🎮</span>미니게임</h2>' +
-      '<span class="card-sub">1판 · 별 ' + cost + '개' + (lock ? ' · 숙제 잠금' : '') + '</span></div>' +
+      '<span class="card-sub">1판 · 별 ' + cost + '개' + (mom ? ' · 엄마 모드' : (lock ? ' · 숙제 잠금' : '')) + '</span></div>' +
       lockHTML + '<div class="game-list">' + items + '</div>' +
       '<p class="hint" style="margin-top:8px">1판이 끝나면 자동으로 종료돼요. 다시 하려면 별을 다시 쓰면 돼요!</p></div>';
   }
