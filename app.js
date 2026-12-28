@@ -1,8 +1,10 @@
-/* 지훈이 하루 보드 · app.js (v36)
+/* 지훈이 하루 보드 · app.js (v37)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
  *
+ * v37 업그레이드:
+ *  - 캡슐 뽑기 보너스 별 확률을 36% → 60%로 상향 (+1 25% · +3 20% · +5 10% · +10 5%)
  * v36 업그레이드:
  *  - 달력(한 달 모아보기 · 일정 탭 컴팩트 달력)을 월요일 시작(월 화 수 목 금 토 일)으로 변경
  *  - 12/31(돌봄 방학 · 병원 검사 · 시댁, 태권도 쉼) · 1/4~1/8 돌봄 방학(방과후 운영) 일정 반영
@@ -21,7 +23,7 @@
   'use strict';
 
   var CFG = window.JI_HOME_CONFIG || {};
-  var APP_VERSION = 'v36';
+  var APP_VERSION = 'v37';
   var STORE_KEY = 'jihoon-board-state-v2';
   var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   var DAY_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
@@ -2739,7 +2741,7 @@
         '<span class="gacha-badge">⭐ 별 ' + cost + '개 필요</span>' +
         '<button class="btn btn-gold btn-lg gacha-go' + (can ? '' : ' is-locked') + '" data-act="draw" data-tier="t3">뽑기!</button>' +
       '</div>' +
-      '<p class="draw-note">' + (can ? '내 별 <b>' + bal + '개</b> · 뽑으면 <b>+3 / +5 / +10 보너스 별</b> 이벤트!' : '별이 ' + (cost - bal) + '개 더 필요해요 · +3/+5/+10 보너스 이벤트!') + '</p></div>';
+      '<p class="draw-note">' + (can ? '내 별 <b>' + bal + '개</b> · 뽑으면 <b>+1·+3·+5·+10 보너스 별</b> 이벤트 (60%)!' : '별이 ' + (cost - bal) + '개 더 필요해요 · +1·+3·+5·+10 보너스 이벤트 (60%)!') + '</p></div>';
   }
 
   /* ── 미니게임 카드 (v34: 스도쿠 · 네모네모로직 · 미니 오목 · 몹 배틀) ── */
@@ -2879,12 +2881,13 @@
       var card = pool[Math.floor(Math.random() * pool.length)] || CARDS[0];
       state.cards.owned[card.id] = ownedCount(card.id) + 1;
       state.cards.draws = (state.cards.draws || 0) + 1;
-      /* 🎁 보너스 별 잭팟 이벤트 (+3 / +5 / +10) */
+      /* 🎁 보너스 별 잭팟 이벤트 (+1 / +3 / +5 / +10 · 총 60%) */
       var br = Math.random();
       var bonusStars = 0;
-      if (br < 0.05) bonusStars = 10;
-      else if (br < 0.16) bonusStars = 5;
-      else if (br < 0.36) bonusStars = 3;
+      if (br < 0.05) bonusStars = 10;      // 5%
+      else if (br < 0.15) bonusStars = 5;  // 10%
+      else if (br < 0.35) bonusStars = 3;  // 20%
+      else if (br < 0.60) bonusStars = 1;  // 25%
       if (bonusStars > 0) addStars(bonusStars);
       save(); render();
       showGachaAnticipation(card, tier, bonusStars);
