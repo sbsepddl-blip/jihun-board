@@ -1,8 +1,11 @@
-/* 지훈이 하루 보드 · app.js (v35)
+/* 지훈이 하루 보드 · app.js (v36)
  * 외부 라이브러리 없이 동작하는 단일 파일 앱 로직.
  * 데이터는 이 폰(localStorage)에 저장되고, config.js에 Supabase 값이 채워지면
  * supabase-sync.js를 통해 엄마 폰 ↔ 지훈이 폰이 같은 보드를 봅니다.
  *
+ * v36 업그레이드:
+ *  - 달력(한 달 모아보기 · 일정 탭 컴팩트 달력)을 월요일 시작(월 화 수 목 금 토 일)으로 변경
+ *  - 12/31(돌봄 방학 · 병원 검사 · 시댁, 태권도 쉼) · 1/4~1/8 돌봄 방학(방과후 운영) 일정 반영
  * v35 업그레이드:
  *  - 일정 탭 상단에 숙제 탭과 똑같은 < 날짜 > 이동 바 추가 (그 날짜의 일정·준비물·브리핑·별 표시)
  * v8 업그레이드:
@@ -18,10 +21,13 @@
   'use strict';
 
   var CFG = window.JI_HOME_CONFIG || {};
-  var APP_VERSION = 'v35';
+  var APP_VERSION = 'v36';
   var STORE_KEY = 'jihoon-board-state-v2';
   var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   var DAY_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+  /* v36: 달력은 월요일 시작 — 열 순서 [월, 화, 수, 목, 금, 토, 일] */
+  var WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  function weekColOffset(wd) { return (wd + 6) % 7; } /* 월=0 … 일=6 */
   var KIND_LABEL = { school: '학교', tkd: '태권도', soma: '소마', english: '영어학원', swim: '수영', other: '일정' };
 
   /* ─────────────────────────────────────────────
@@ -80,17 +86,24 @@
         { id: 'sc-after-com', kind: 'other', title: '방과후 창의컴퓨터', place: '제1컴퓨터실 2층', days: [1], start: '09:00', end: '10:20', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
         { id: 'sc-after-robot', kind: 'other', title: '방과후 로봇&코딩', place: '제1컴퓨터실 2층', days: [2], start: '09:00', end: '10:20', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
         { id: 'sc-dolbom-mt', kind: 'other', title: '초등돌봄교실', place: '', days: [1, 2], start: '10:20', end: '14:00', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
-        { id: 'sc-dolbom-wtf', kind: 'other', title: '초등돌봄교실', place: '', days: [3, 4, 5], start: '09:00', end: '14:00', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
+        { id: 'sc-dolbom-wtf', kind: 'other', title: '초등돌봄교실', place: '', days: [3, 4, 5], start: '09:00', end: '14:00', back: '', memo: '', startDate: '2026-12-31', endDate: '2027-01-29', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2026-12-31', '2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'] },
         { id: 'sc-tkd-old-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2], start: '16:00', end: '', back: '17:35', memo: '', startDate: '', endDate: '2027-01-03', skipDates: [] },
         { id: 'sc-tkd-old-b', kind: 'tkd', title: '태권도', place: '', days: [3, 5], start: '15:00', end: '', back: '16:40', memo: '', startDate: '', endDate: '2027-01-03', skipDates: [] },
-        { id: 'sc-tkd-old-c', kind: 'tkd', title: '태권도', place: '', days: [4], start: '13:30', end: '', back: '', memo: '', startDate: '', endDate: '2027-01-03', skipDates: [] },
+        { id: 'sc-tkd-old-c', kind: 'tkd', title: '태권도', place: '', days: [4], start: '13:30', end: '', back: '', memo: '', startDate: '', endDate: '2027-01-03', skipDates: ['2026-12-31'] },
         { id: 'sc-maxima', kind: 'english', title: '맥시마영어학원', place: '', days: WEEKDAYS.slice(), start: '14:00', end: '15:00', back: '', memo: '', startDate: '2027-01-04', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
         { id: 'sc-tkd-a', kind: 'tkd', title: '태권도', place: '', days: [1, 2, 3, 5], start: '15:30', end: '16:30', back: '', memo: '', startDate: '2027-01-04', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] },
         { id: 'sc-soma', kind: 'soma', title: '소마', place: '', days: [4], start: '15:00', end: '17:00', back: '', memo: '', startDate: '', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: ['2026-12-31'] },
         { id: 'sc-swim', kind: 'swim', title: '수영', place: '', days: [2, 4], start: '18:00', end: '19:00', back: '', memo: '', startDate: '2027-01-04', endDate: '', restFrom: '2027-01-30', restTo: '2027-02-28', skipDates: [] }
       ],
       specials: [
-        { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '병원', memo: '' },
+        { id: 'sp-1', date: '2026-12-31', time: '10:20', title: '병원 검사', memo: '' },
+        { id: 'sp-1231-dolbom', date: '2026-12-31', time: '종일', title: '돌봄 방학', memo: '' },
+        { id: 'sp-1231-sidaek', date: '2026-12-31', time: '종일', title: '시댁', memo: '태권도는 쉬어요' },
+        { id: 'sp-dolbom-0104', date: '2027-01-04', time: '종일', title: '돌봄 방학', memo: '방과후는 운영' },
+        { id: 'sp-dolbom-0105', date: '2027-01-05', time: '종일', title: '돌봄 방학', memo: '방과후는 운영' },
+        { id: 'sp-dolbom-0106', date: '2027-01-06', time: '종일', title: '돌봄 방학', memo: '' },
+        { id: 'sp-dolbom-0107', date: '2027-01-07', time: '종일', title: '돌봄 방학', memo: '' },
+        { id: 'sp-dolbom-0108', date: '2027-01-08', time: '종일', title: '돌봄 방학', memo: '' },
         { id: 'sp-3', date: '2027-01-06', time: '09:00~11:00', title: '독서캠프', memo: '' },
         { id: 'sp-4', date: '2027-01-20', time: '11:30', title: '병원 상담', memo: '' },
         { id: 'sp-bday-dad', date: '2027-01-23', time: '종일', title: '🎂 아빠 생일', memo: '' },
@@ -1161,7 +1174,7 @@
     var parts = mk.split('-');
     var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
     var first = new Date(y, m - 1, 1);
-    var startWd = first.getDay();
+    var startWd = weekColOffset(first.getDay()); /* v36: 월요일 시작 */
     var daysIn = new Date(y, m, 0).getDate();
     var latest = latestRecordDay();
     var pick = calPickOfMonth(mk, viewKey);
@@ -1180,7 +1193,9 @@
       var hol = holidayLabel(key);
       var isDolbomOff = key >= '2027-01-04' && key <= '2027-01-08';
       var evCls = '', evTxt = '';
-      if (spList.length) {
+      var vacSp = spList.filter(function (sp) { return /돌봄|방학/.test(sp.title || ''); })[0];
+      if (vacSp) { evCls = ' is-green'; evTxt = '방학'; }
+      else if (spList.length) {
         var isBday = /생일|🎂/.test(spList[0].title);
         evCls = isBday ? ' is-bday' : ' is-party';
         evTxt = isBday ? '🎂' : '🎉';
@@ -1199,8 +1214,8 @@
         (isToday ? '<span class="cm-today">오늘</span>' : '') +
         '</button>';
     }
-    var weekHeads = DAY_NAMES.map(function (n, i) {
-      return '<span class="cm-wd' + (i === 0 ? ' is-sun' : i === 6 ? ' is-sat' : '') + '">' + n + '</span>';
+    var weekHeads = WEEK_ORDER.map(function (d) {
+      return '<span class="cm-wd' + (d === 0 ? ' is-sun' : d === 6 ? ' is-sat' : '') + '">' + DAY_NAMES[d] + '</span>';
     }).join('');
     var isCur = mk === calMonthInit();
     return '<div class="card v26-cal">' +
@@ -1628,7 +1643,7 @@
     var parts = mk.split('-');
     var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
     var first = new Date(y, m - 1, 1);
-    var startWd = first.getDay();
+    var startWd = weekColOffset(first.getDay()); /* v36: 월요일 시작 */
     var daysIn = new Date(y, m, 0).getDate();
     var latest = latestRecordDay();
     var monthStars = 0, clearDays = 0;
@@ -1672,8 +1687,8 @@
         (isToday ? '<span class="cal-today">오늘</span>' : '') +
         '</div>';
     }
-    var weekHeads = DAY_NAMES.map(function (n, i) {
-      return '<div class="cal-wd' + (i === 0 ? ' is-sun' : i === 6 ? ' is-sat' : '') + '">' + n + '</div>';
+    var weekHeads = WEEK_ORDER.map(function (d) {
+      return '<div class="cal-wd' + (d === 0 ? ' is-sun' : d === 6 ? ' is-sat' : '') + '">' + DAY_NAMES[d] + '</div>';
     }).join('');
     var isCur = mk === calMonthInit();
     return '<div class="card cal-top">' +
