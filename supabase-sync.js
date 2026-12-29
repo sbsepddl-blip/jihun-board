@@ -3,6 +3,14 @@
  * board_state 테이블 한 행을 읽고 써서 엄마 폰과 지훈이 폰이 같은 보드를 봅니다.
  * 값이 비어 있으면 아무 일도 하지 않고 localStorage만 사용합니다.
  *
+ * v39 (2026-12-29) · 임시 보안(RLS) 전환
+ *  - 표(public.board_state) 직접 조회·수정은 DB에서 막고,
+ *    가족 코드를 받는 RPC로만 1행을 읽고 씁니다.
+ *      읽기: POST {URL}/rest/v1/rpc/board_get  {"p_code": 가족코드}
+ *      쓰기: POST {URL}/rest/v1/rpc/board_put  {"p_code": 가족코드, "p_data": 보드 JSON 전체}
+ *  - DB에 RPC 함수가 아직 없으면(패치 전, HTTP 404) 예전 직접 REST 방식으로 자동 대체합니다.
+ *    → 이 파일을 먼저 올려도, SQL 패치를 나중에 실행해도 어느 순간에도 끊기지 않습니다.
+ *
  * 키 종류 호환:
  *  - 신규 sb_publishable_... 키 → apikey 헤더만 사용 (Authorization 없이 동작)
  *  - 기존 eyJ... (anon JWT) 키 → apikey + Authorization: Bearer 둘 다 사용
@@ -57,6 +65,9 @@ window.JiSync = (function () {
     if (extra) { Object.keys(extra).forEach(function (k) { h[k] = extra[k]; }); }
     return h;
   }
+  function rpcUrl(fn) {
+    return URL_BASE + '/rest/v1/rpc/' + fn;
+  }
   function endpoint(query) {
     return URL_BASE + '/rest/v1/board_state' + (query || '');
   }
@@ -82,39 +93,77 @@ window.JiSync = (function () {
     }
   }
 
-  function pull() {
-    if (!hasCloud() || pushing) return Promise.resolve();
+  function applyRows(rows) {
+    setState('connected');
+    st.lastSync = stamp();
+    if (!rows || !rows.length) {
+      // 아직 행이 없으면 지금 상태를 올립니다.
+      pushNow();
+      return;
+    }
+    var remote = rows[0].data;
+    var local = localState();
+    var remoteAt = (remote && remote.meta && remote.meta.updatedAt) || rows[0].updated_at || '';
+    var localAt = (local && local.meta && local.meta.updatedAt) || '';
+    if (remoteAt && remoteAt > localAt) {
+      if (canApplyNow() && !dirty) applyRemote(remote);
+      else pendingRemote = remote;
+    } else if (localAt && localAt > remoteAt && !pushing) {
+      pushNow();
+    }
+    if (pendingRemote && canApplyNow() && !dirty) {
+      var r = pendingRemote;
+      pendingRemote = null;
+      applyRemote(r);
+    }
+  }
+
+  /* 패치 전(예전) 방식: 표를 직접 GET */
+  function pullLegacy() {
     return fetch(
       endpoint('?family_code=eq.' + encodeURIComponent(code) + '&select=family_code,data,updated_at'),
       { headers: headers(), cache: 'no-store' }
     ).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
-    }).then(function (rows) {
-      setState('connected');
-      st.lastSync = stamp();
-      if (!rows || !rows.length) {
-        // 아직 행이 없으면 지금 상태를 올립니다.
-        pushNow();
-        return;
-      }
-      var remote = rows[0].data;
-      var local = localState();
-      var remoteAt = (remote && remote.meta && remote.meta.updatedAt) || rows[0].updated_at || '';
-      var localAt = (local && local.meta && local.meta.updatedAt) || '';
-      if (remoteAt && remoteAt > localAt) {
-        if (canApplyNow() && !dirty) applyRemote(remote);
-        else pendingRemote = remote;
-      } else if (localAt && localAt > remoteAt && !pushing) {
-        pushNow();
-      }
-      if (pendingRemote && canApplyNow() && !dirty) {
-        var r = pendingRemote;
-        pendingRemote = null;
-        applyRemote(r);
-      }
+    }).then(applyRows);
+  }
+
+  function pull() {
+    if (!hasCloud() || pushing) return Promise.resolve();
+    return fetch(rpcUrl('board_get'), {
+      method: 'POST',
+      headers: headers(),
+      cache: 'no-store',
+      body: JSON.stringify({ p_code: code })
+    }).then(function (res) {
+      if (res.status === 404) return pullLegacy();   // RPC 함수가 아직 없음 → 예전 방식
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json().then(applyRows);
     }).catch(function (e) {
       setState(navigator.onLine === false ? 'offline' : 'error', e && e.message);
+    });
+  }
+
+  /* 패치 전(예전) 방식: 표에 직접 upsert */
+  function writeLegacy(state) {
+    var body = JSON.stringify([{ family_code: code, data: state, updated_at: new Date().toISOString() }]);
+    return fetch(endpoint('?on_conflict=family_code'), {
+      method: 'POST',
+      headers: headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: body
+    });
+  }
+
+  /* RPC 방식: board_put(p_code, p_data) */
+  function writeRpc(state) {
+    return fetch(rpcUrl('board_put'), {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ p_code: code, p_data: state })
+    }).then(function (res) {
+      if (res.status === 404) return writeLegacy(state);  // RPC 함수가 아직 없음 → 예전 방식
+      return res;
     });
   }
 
@@ -124,12 +173,7 @@ window.JiSync = (function () {
     if (!state) return Promise.resolve();
     if (pushing) { dirty = true; return Promise.resolve(); }
     pushing = true;
-    var body = JSON.stringify([{ family_code: code, data: state, updated_at: new Date().toISOString() }]);
-    return fetch(endpoint('?on_conflict=family_code'), {
-      method: 'POST',
-      headers: headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
-      body: body
-    }).then(function (res) {
+    return writeRpc(state).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       dirty = false;
       lastPushedAt = Date.now();

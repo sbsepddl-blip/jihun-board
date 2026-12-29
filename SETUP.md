@@ -22,6 +22,10 @@
 3. 아래 SQL을 **그대로 복사해서 붙여넣기** → **Run**
 
 ```sql
+-- 지훈이 하루 보드 · Supabase 스키마 (2026-12-29 v39 · RPC 전환 후)
+-- Supabase 대시보드 → SQL Editor → New query 에 그대로 붙여넣고 Run 하세요.
+-- ※ 이미 table이 있는 프로젝트에서 다시 실행해도 안전합니다(if not exists / or replace).
+
 -- 1) 보드 상태를 한 줄로 저장하는 표
 create table if not exists public.board_state (
   family_code text primary key,
@@ -29,27 +33,66 @@ create table if not exists public.board_state (
   updated_at timestamptz not null default now()
 );
 
--- 2) 행 단위 보안(RLS) 켜기
+-- 2) 행 단위 보안(RLS) 켜기 + 표 직접 접근 정책 전부 제거
+--    (정책이 없으면 anon/authenticated의 직접 select/insert/update는 전부 거부)
 alter table public.board_state enable row level security;
 
--- 3) 앱(anon/publishable 키)이 읽고 쓸 수 있게 정책 만들기
-drop policy if exists "board_state read" on public.board_state;
-create policy "board_state read"
-  on public.board_state for select
-  using (true);
+do $$
+declare p record;
+begin
+  for p in
+    select policyname from pg_policies
+     where schemaname = 'public' and tablename = 'board_state'
+  loop
+    execute format('drop policy if exists %I on public.board_state', p.policyname);
+  end loop;
+end $$;
 
-drop policy if exists "board_state insert" on public.board_state;
-create policy "board_state insert"
-  on public.board_state for insert
-  with check (true);
+-- 3) RPC 함수 2개 (가족 코드가 맞는 1행만 읽고 쓰기) — SECURITY DEFINER
+create or replace function public.board_get(p_code text)
+returns table (family_code text, data jsonb, updated_at timestamptz)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select b.family_code, b.data, b.updated_at
+    from public.board_state b
+   where b.family_code = p_code
+   limit 1;
+$$;
 
-drop policy if exists "board_state update" on public.board_state;
-create policy "board_state update"
-  on public.board_state for update
-  using (true) with check (true);
+create or replace function public.board_put(p_code text, p_data jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_code is null or btrim(p_code) = '' or length(p_code) > 200 then
+    raise exception 'board_put: bad family_code' using errcode = '22023';
+  end if;
+  if p_data is null or jsonb_typeof(p_data) <> 'object' then
+    raise exception 'board_put: p_data must be a JSON object' using errcode = '22023';
+  end if;
 
--- 4) 권한 부여 (Supabase가 자동으로 해 주지만, 안 될 때를 대비)
-grant select, insert, update on public.board_state to anon, authenticated;
+  insert into public.board_state (family_code, data, updated_at)
+  values (p_code, p_data, now())
+  on conflict (family_code) do update
+    set data = excluded.data,
+        updated_at = now();
+end;
+$$;
+
+-- 4) 권한: 함수 실행은 anon(앱의 publishable 키)·authenticated만, 표 직접 권한은 회수
+revoke all on function public.board_get(text) from public;
+revoke all on function public.board_put(text, jsonb) from public;
+grant execute on function public.board_get(text) to anon, authenticated;
+grant execute on function public.board_put(text, jsonb) to anon, authenticated;
+
+revoke all on table public.board_state from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
 ```
 
 > **Realtime(웹소켓) 설정은 필요 없어요.** 이 앱은 5초마다 가볍게 확인하는 방식(폴링)이라
@@ -155,8 +198,8 @@ FAMILY_CODE: 'jihoon-home-9f3k27',
 - `SUPABASE_ANON_KEY`(publishable)는 **웹페이지에 공개되어도 되는 키**입니다. 대신 아래 두 가지로 보호합니다.
   1) **가족 코드**: 이 코드를 모르면 우리 보드 행을 읽거나 쓸 수 없습니다. (추측 어려운 값 유지)
   2) 표에는 **아이 일정·숙제·별·카드만** 저장합니다. 주민등록번호·연락처·주소 같은 민감 정보는 넣지 마세요.
-- 표는 정책상 `select/insert/update`가 열려 있습니다(비밀번호 로그인 없는 가족용 보드라서). 코드를 바꾸고 싶으면
-  엄마 모드 → 가족 코드에서 새 값으로 바꾸고 두 폰 모두 바꿔 주세요. 기존 행을 지우려면 Supabase SQL Editor에서:
+- 2026-12-29(v39)부터 표 `public.board_state`의 직접 `select/insert/update`는 닫혀 있습니다. 앱은 **가족 코드를 받는 RPC**(`board_get`·`board_put`)로만 그 코드의 1행을 읽고 씁니다. (SQL: `supabase-schema.sql` · `supabase-rls-patch.sql`)
+- 코드를 바꾸고 싶으면 엄마 모드 → 가족 코드에서 새 값으로 바꾸고 두 폰 모두 바꿔 주세요. 기존 행을 지우려면 Supabase SQL Editor에서:
   `delete from public.board_state where family_code = '옛 코드';`
 - 백업 파일(JSON)에는 보드 내용이 그대로 들어 있습니다. 필요 없으면 지워 주세요.
 
@@ -173,6 +216,7 @@ config.js               Supabase 주소·키·가족 코드
 manifest.webmanifest    홈 화면 추가용 정보
 sw.js                   오프라인 캐시
 icon-192.png / 512.png  앱 아이콘
-supabase-schema.sql     Supabase SQL (1단계에서 붙여넣는 내용)
+supabase-schema.sql     Supabase SQL (1단계에서 붙여넣는 내용 · v39 RPC 방식)
+supabase-rls-patch.sql  기존 표에 RLS 패치만 따로 적용할 때 쓰는 SQL
 SETUP.md                이 파일
 ```
