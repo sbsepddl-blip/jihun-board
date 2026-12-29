@@ -4050,7 +4050,14 @@
     if (!sv || !Array.isArray(sv.mobs) || !(sv.remainingMs > 0)) { toast('저장된 전투가 없어요'); state.mobBattle = null; ui.game = null; ui.view = 'mission'; render(); return; }
     var b = mobFixBattle(clone(sv));
     b.autoSaveMs = MOB_SAVE_EVERY_MS;
-    ui.game = { type: 'mob', cost: (sv.cost != null ? sv.cost : state.gameCost), free: !!sv.free, phase: 'play', battle: b, done: false, won: false, summary: '', historyId: sv.historyId || '' };
+    /* v40: v39 이전 저장분(historyId·cost 없음)은 최근의 끝나지 않은 '몹 배틀' 기록에 이어 붙인다 */
+    var hid = sv.historyId || '', prevCost = null;
+    if (!hid) {
+      var openHist = (state.gameHistory || []).filter(function (h) { return h && h.game === 'mob' && !h.result; })[0];
+      if (openHist) { hid = openHist.id; prevCost = openHist.cost; }
+    }
+    var resumeCost = (sv.cost != null) ? sv.cost : (prevCost != null ? prevCost : state.gameCost);
+    ui.game = { type: 'mob', cost: resumeCost, free: !!sv.free, phase: 'play', battle: b, done: false, won: false, summary: '', historyId: hid };
     ui.view = 'game';
     render();
     window.scrollTo({ top: 0 });
