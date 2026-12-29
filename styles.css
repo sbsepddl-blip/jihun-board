@@ -505,6 +505,25 @@ button { cursor: pointer; border: 0; background: none; }
 .star-next { font-size: 13px; font-weight: 700; color: var(--ink-soft); text-align: right; }
 .star-caption { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--muted); }
 
+/* ── v40: 별 사용 이력 ─────────────────── */
+.starlog-card .card-head { margin-bottom: 8px; }
+.starlog-list { display: flex; flex-direction: column; gap: 7px; }
+.starlog-row { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 16px; background: var(--blue-25); border: 1px solid var(--line); }
+.starlog-ico { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 13px; display: grid; place-items: center; font-size: 18px; background: var(--blue-50); }
+.starlog-row.is-plus .starlog-ico { background: var(--gold-soft); }
+.starlog-row.is-minus .starlog-ico { background: #FFEDED; }
+.starlog-main { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
+.starlog-main b { font-size: 14.5px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.starlog-main small { font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.starlog-side { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.starlog-amt { font-size: 15px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.starlog-row.is-plus .starlog-amt { color: var(--blue-600); }
+.starlog-row.is-minus .starlog-amt { color: #DC2626; }
+.starlog-side small { font-size: 10.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.starlog-filter { display: flex; gap: 6px; margin-bottom: 10px; }
+.starlog-filter button { flex: 1; min-height: 44px; border-radius: 13px; background: var(--blue-50); border: 1.5px solid var(--line); font-size: 14.5px; font-weight: 900; color: var(--ink-soft); }
+.starlog-filter button.is-on { background: var(--blue-500); border-color: var(--blue-500); color: #fff; }
+
 .sticker-board {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -1330,6 +1349,7 @@ textarea.input { min-height: 76px; resize: vertical; }
 .mobb-kills { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 8px; font-size: 12.5px; font-weight: 800; color: var(--ink-soft); }
 .mobb-kills .is-me b { color: var(--blue-600); font-size: 14px; }
 .mobb-kills .is-foe b { color: #EA580C; font-size: 14px; }
+.mobb-foe-cd { font-size: 11.5px; font-weight: 800; color: #C2410C; font-variant-numeric: tabular-nums; min-width: 46px; text-align: left; }
 .mobb-vs { font-size: 11px; font-weight: 900; color: var(--muted); }
 .mobb-shop { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
 .mobb-buy { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 96px; padding: 8px 4px 7px; border-radius: 16px; background: var(--blue-25); border: 1.5px solid var(--line-strong); transition: transform .1s ease; }
